@@ -222,7 +222,11 @@ class SupabaseOrderRepository implements OrderRepository {
       event: PostgresChangeEvent.all,
       schema: 'public',
       table: 'orders',
-      filter: 'id=eq.$orderId',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'id',
+        value: orderId,
+      ),
       callback: (payload) async {
         try {
           final updatedOrder = await getOrder(orderId);

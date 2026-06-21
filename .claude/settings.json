@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -sIL --max-time 30 \"https://github.com/gradle/gradle-distributions/releases/download/v8.3.0/gradle-8.3.0-bin.zip\")",
+      "Bash(curl -sIL --max-time 30 \"https://services.gradle.org/distributions/gradle-8.3.0-bin.zip\")",
+      "Bash(rm -f \"$HOME/.gradle/wrapper/dists/gradle-8.3.0-bin/6h7j9qg8s1bmpt2u43b2rkqci/gradle-8.3.0-bin.zip.lck\" \"$HOME/.gradle/wrapper/dists/gradle-8.3.0-bin/6h7j9qg8s1bmpt2u43b2rkqci/gradle-8.3.0-bin.zip.part\"; echo \"Cleared lock/part files\")",
+      "Bash(flutter gradle *)",
+      "Bash(.\\\\gradlew wrapper *)",
+      "Bash(./gradlew wrapper *)",
+      "Bash(export JAVA_HOME=\"/c/Program Files/Android/Android Studio/jbr\")",
+      "Bash(cd android *)",
+      "Bash(curl -L --max-time 120 -o 'C:\\\\Users\\\\MY PC/.gradle/wrapper/dists/gradle-8.3.0-bin/6h7j9qg8s1bmpt2u43b2rkqci/gradle-8.3.0-bin.zip' https://services.gradle.org/distributions/gradle-8.3.0-bin.zip)",
+      "Bash(curl -sI \"https://services.gradle.org/distributions/gradle-8.3.0-bin.zip\")",
+      "Bash(curl -sIL \"https://services.gradle.org/distributions/gradle-8.3.0-bin.zip\")",
+      "Bash(curl -sIL \"https://services.gradle.org/distributions/gradle-8.14-bin.zip\")",
+      "Bash(curl -sIL \"https://services.gradle.org/distributions/gradle-8.10.2-bin.zip\")",
+      "Bash(curl -sIL \"https://services.gradle.org/distributions/gradle-8.4-bin.zip\")",
+      "Bash(curl -sI --max-time 10 \"https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/31.9.1/kotlin-compiler-31.9.1.jar\")",
+      "Bash(curl -sI --max-time 10 \"https://maven.google.com/com/android/tools/external/com-intellij/kotlin-compiler/31.9.1/kotlin-compiler-31.9.1.jar\")",
+      "Bash(java -version)",
+      "Bash(java -XshowSettings:all)",
+      "Bash(flutter analyze *)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\MY PC\\.gradle\\wrapper\\dists\\gradle-8.3.0-bin\\6h7j9qg8s1bmpt2u43b2rkqci"
+    ]
+  }
+}

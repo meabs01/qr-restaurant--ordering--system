@@ -8,7 +8,6 @@ class NotificationService {
   NotificationService(this._supabaseClient);
 
   final SupabaseClient? _supabaseClient;
-  bool n = false;
   String? _fcmToken;
 
   final StreamController<RemoteMessage> _messageStreamController =
@@ -20,7 +19,6 @@ class NotificationService {
   Future<void> initialize() async {
     try {
       await Firebase.initializeApp();
-      _isFirebaseInitialized = true;
 
       final messaging = FirebaseMessaging.instance;
 
@@ -191,10 +189,10 @@ class _NotificationBannerState extends State<NotificationBanner> with SingleTick
               color: const Color(0xEE1A1A24), // Sleek dark translucent theme
               borderRadius: BorderRadius.circular(16),
               // ignore: deprecated_member_use
-              border: Border.all(color: Colors.white.withOpacity(0.12)),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.3),
+                  color: Colors.black.withValues(alpha: 0.3),
                   blurRadius: 12,
                   offset: const Offset(0, 6),
                 ),
@@ -207,7 +205,7 @@ class _NotificationBannerState extends State<NotificationBanner> with SingleTick
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     // ignore: deprecated_member_use
-                    color: const Color(0xFFFF6600).withOpacity(0.15),
+                    color: const Color(0xFFFF6600).withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(

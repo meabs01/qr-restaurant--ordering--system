@@ -182,7 +182,7 @@ class _MockPaystackSheetState extends State<MockPaystackSheet> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
+                      color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Text(
@@ -214,19 +214,32 @@ class _MockPaystackSheetState extends State<MockPaystackSheet> {
             ),
             const SizedBox(height: 24),
 
-            _buildMethodTile(
-              id: 'card',
-              icon: Icons.credit_card,
-              title: 'Pay with Card',
-              subtitle: 'Visa, Mastercard, Verve',
-            ),
-            const SizedBox(height: 12),
-
-            _buildMethodTile(
-              id: 'transfer',
-              icon: Icons.account_balance,
-              title: 'Pay with Bank Transfer',
-              subtitle: 'Pay via direct bank transfer',
+            RadioGroup<String>(
+              groupValue: _selectedMethod,
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() {
+                    _selectedMethod = val;
+                  });
+                }
+              },
+              child: Column(
+                children: [
+                  _buildMethodTile(
+                    id: 'card',
+                    icon: Icons.credit_card,
+                    title: 'Pay with Card',
+                    subtitle: 'Visa, Mastercard, Verve',
+                  ),
+                  const SizedBox(height: 12),
+                  _buildMethodTile(
+                    id: 'transfer',
+                    icon: Icons.account_balance,
+                    title: 'Pay with Bank Transfer',
+                    subtitle: 'Pay via direct bank transfer',
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 32),
 
@@ -253,7 +266,7 @@ class _MockPaystackSheetState extends State<MockPaystackSheet> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.04),
+                color: Colors.white.withValues(alpha: 0.04),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.white12),
               ),
@@ -394,9 +407,9 @@ class _MockPaystackSheetState extends State<MockPaystackSheet> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0x0C09A5DB) : Colors.white.withOpacity(0.02),
+          color: isSelected ? const Color(0x0C09A5DB) : Colors.white.withValues(alpha: 0.02),
           border: Border.all(
-            color: isSelected ? const Color(0xFF09A5DB) : Colors.white.withOpacity(0.08),
+            color: isSelected ? const Color(0xFF09A5DB) : Colors.white.withValues(alpha: 0.08),
             width: isSelected ? 1.5 : 1.0,
           ),
           borderRadius: BorderRadius.circular(12),
@@ -425,18 +438,7 @@ class _MockPaystackSheetState extends State<MockPaystackSheet> {
                 ],
               ),
             ),
-            Radio<String>(
-              value: id,
-              groupValue: _selectedMethod,
-              activeColor: const Color(0xFF09A5DB),
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() {
-                    _selectedMethod = val;
-                  });
-                }
-              },
-            )
+            Radio<String>(value: id),
           ],
         ),
       ),

@@ -65,7 +65,7 @@ class SupabaseAdminRepository implements AdminRepository {
           .from('qr_tokens')
           .select('count')
           .eq('restaurant_id', restaurantId)
-          .isFilter('revoked_at', 'null');
+          .isFilter('revoked_at', null);
       
       final int tablesCount = (tablesResponse as List).isNotEmpty 
           ? (tablesResponse.first['count'] as int? ?? 0)
@@ -108,7 +108,7 @@ class SupabaseAdminRepository implements AdminRepository {
           .from('qr_tokens')
           .select()
           .eq('restaurant_id', restaurantId)
-          .isFilter('revoked_at', 'null')
+          .isFilter('revoked_at', null)
           .order('table_label');
       
       return (response as List)
