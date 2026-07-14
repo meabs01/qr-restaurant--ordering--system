@@ -1,0 +1,268 @@
+// Melodian Prisma schema — locked-in spec (see IMPLEMENTATION_PLAN.md).
+// 4 roles: customer, admin, dispatcher, waiter. Role-specific fields are
+// folded into the `User` table for fewer joins (single-restaurant app).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  customer
+  admin
+  dispatcher
+  waiter
+
+  @@map("user_role")
+}
+
+enum OrderType {
+  in_restaurant
+  remote
+
+  @@map("order_type")
+}
+
+enum OrderStatus {
+  placed
+  payment_confirmed
+  preparing
+  ready
+  dispatched
+  out_for_delivery
+  served
+  delivered
+  completed
+  cancelled
+
+  @@map("order_status")
+}
+
+enum WaiterStatus {
+  free
+  occupied
+  offline
+
+  @@map("waiter_status")
+}
+
+enum DispatcherAvailability {
+  available
+  busy
+  offline
+
+  @@map("dispatcher_availability")
+}
+
+enum VehicleType {
+  bicycle
+  motorcycle
+  car
+
+  @@map("vehicle_type")
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String   @unique
+  passwordHash String @map("password_hash")
+  role      UserRole
+  fullName  String   @map("full_name")
+  phone     String?
+  isActive  Boolean  @default(true) @map("is_active")
+
+  // Customer-only
+  emailVerified           Boolean   @default(false) @map("email_verified")
+  emailVerificationHash   String?   @map("email_verification_hash")
+  emailVerificationExpiry DateTime? @map("email_verification_expiry") @db.Timestamptz
+  menuShareToken          String?   @unique @map("menu_share_token")
+
+  // Waiter-only (null for other roles)
+  waiterStatus    WaiterStatus @default(offline) @map("waiter_status")
+  waiterProfilePic String?      @map("waiter_profile_pic")
+
+  // Dispatcher-only (null for other roles)
+  vehicleType          VehicleType? @map("vehicle_type")
+  baseRate             Decimal?     @map("base_rate") @db.Decimal(10, 2)
+  perKmRate            Decimal?     @map("per_km_rate") @db.Decimal(10, 2)
+  avgDeliveryMinutes   Int?         @map("avg_delivery_minutes")
+  rating               Decimal?     @default(5.0) @db.Decimal(3, 2)
+  totalDeliveries      Int          @default(0) @map("total_deliveries")
+  dispatcherAvailability DispatcherAvailability @default(offline) @map("dispatcher_availability")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  refreshTokens      RefreshToken[]
+  ordersAsCustomer   Order[]   @relation("OrderCustomer")
+  ordersAsWaiter     Order[]   @relation("OrderWaiter")
+  ordersAsDispatcher Order[]   @relation("OrderDispatcher")
+  statusEvents       OrderStatusEvent[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Restaurant {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  logoUrl     String?  @map("logo_url")
+  address     String?
+  menuQrToken String   @unique @map("menu_qr_token")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  menuItems MenuItem[]
+  orders    Order[]
+  tables    RestaurantTable[]
+
+  @@map("restaurants")
+}
+
+model MenuItem {
+  id                 String   @id @default(uuid()) @db.Uuid
+  restaurantId       String   @map("restaurant_id") @db.Uuid
+  name               String
+  description        String?
+  // NGN only — no currency column per locked-in spec
+  price              Decimal  @db.Decimal(10, 2)
+  imageUrl           String?  @map("image_url")
+  category           String?
+  available          Boolean  @default(true)
+  stock              Int      @default(0)
+  lowStockThreshold  Int      @default(5) @map("low_stock_threshold")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@map("menu_items")
+}
+
+model RestaurantTable {
+  id           String   @id @default(uuid()) @db.Uuid
+  restaurantId String   @map("restaurant_id") @db.Uuid
+  label        String
+  qrToken      String   @unique @map("qr_token")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orders     Order[]
+
+  @@unique([restaurantId, label])
+  @@index([restaurantId])
+  @@map("tables")
+}
+
+model Order {
+  id              String      @id @default(uuid()) @db.Uuid
+  orderType       OrderType   @map("order_type")
+  status          OrderStatus @default(placed)
+
+  customerId      String      @map("customer_id") @db.Uuid
+  restaurantId    String      @map("restaurant_id") @db.Uuid
+
+  // in_restaurant
+  tableId         String?     @map("table_id") @db.Uuid
+  waiterId        String?     @map("waiter_id") @db.Uuid
+
+  // remote
+  deliveryAddress String?     @map("delivery_address")
+  dispatcherId    String?     @map("dispatcher_id") @db.Uuid
+  distanceKm      Decimal?    @map("distance_km") @db.Decimal(8, 2)
+  dispatchFee     Decimal?    @map("dispatch_fee") @db.Decimal(10, 2)
+
+  // money (all NGN)
+  subtotal        Decimal     @db.Decimal(10, 2)
+  total           Decimal     @db.Decimal(10, 2)
+
+  // paystack
+  paystackReference String?   @unique @map("paystack_reference")
+
+  // public tracker + receipt
+  trackerCode     String      @unique @map("tracker_code")
+  receiptToken    String?     @unique @map("receipt_token")
+
+  placedAt        DateTime    @default(now()) @map("placed_at") @db.Timestamptz
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  customer    User              @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  restaurant  Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  table       RestaurantTable?  @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  waiter      User?             @relation("OrderWaiter", fields: [waiterId], references: [id], onDelete: SetNull)
+  dispatcher  User?             @relation("OrderDispatcher", fields: [dispatcherId], references: [id], onDelete: SetNull)
+  items       OrderItem[]
+  statusEvents OrderStatusEvent[]
+
+  @@index([customerId])
+  @@index([waiterId])
+  @@index([dispatcherId])
+  @@index([restaurantId, status])
+  @@index([trackerCode])
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  orderId    String   @map("order_id") @db.Uuid
+  menuItemId String   @map("menu_item_id") @db.Uuid
+  quantity   Int
+  unitPrice  Decimal  @map("unit_price") @db.Decimal(10, 2)
+  lineTotal  Decimal  @map("line_total") @db.Decimal(10, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model OrderStatusEvent {
+  id        String      @id @default(uuid()) @db.Uuid
+  orderId   String      @map("order_id") @db.Uuid
+  fromStatus OrderStatus? @map("from_status")
+  toStatus  OrderStatus @map("to_status")
+  actorUserId String?   @map("actor_user_id") @db.Uuid
+  actorRole String?     @map("actor_role")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_status_events")
+}
+
+model QrToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  purpose   String   // 'dispatch' (admin scans customer's payment QR) | 'delivery' (customer scans dispatcher's handoff QR) | 'payment' (waiter scans customer's post-payment QR)
+  token     String   @unique
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  used      Boolean  @default(false)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([orderId])
+  @@map("qr_tokens")
+}

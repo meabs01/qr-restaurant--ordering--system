@@ -1,56 +1,182 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/errors/api_failure.dart';
 import '../core/errors/auth_failure.dart';
 import '../models/app_user.dart';
-import '../models/user_role.dart';
-import '../repositories/auth_repository.dart';
+import '../services/api_client.dart';
+import '../services/auth_api.dart';
+import '../services/secure_token_storage_service.dart';
 
-enum AuthStatus { initial, loading, authenticated, unauthenticated }
+/// Auth state for the Melodian app. Handles:
+/// - signup → email-code verification → login (customer flow)
+/// - login directly (admin / dispatcher / waiter)
+/// - session restore (token persists in flutter_secure_storage)
+/// - role-based routing flags
+enum AuthStatus { initial, loading, awaitingVerification, authenticated, unauthenticated }
 
 class AuthProvider extends ChangeNotifier {
-  AuthProvider(this._authRepository);
+  AuthProvider({required this.api, required this.storage, required this.apiClient});
 
-  final AuthRepository _authRepository;
+  final AuthApi api;
+  final ApiClient apiClient;
+  final SecureTokenStorageService storage;
 
   AuthStatus _status = AuthStatus.initial;
   AppUser? _user;
   String? _errorMessage;
 
+  // During signup, we hold the email until the code is verified.
+  String? _pendingVerificationEmail;
+
   AuthStatus get status => _status;
   AppUser? get user => _user;
   String? get errorMessage => _errorMessage;
-  bool get isAuthenticated => _status == AuthStatus.authenticated && _user != null;
+  String? get pendingVerificationEmail => _pendingVerificationEmail;
+  bool get isAuthenticated =>
+      _status == AuthStatus.authenticated && _user != null;
+
+  /// Three-way routing flag (Phase 1+ idea, kept here for parity):
+  /// - awaitingVerification: route to /verify-email
+  /// - authenticated: route to the role home
+  /// - unauthenticated / initial / loading: route to /login or /splash
+  /// All other staff (admin / dispatcher / waiter) are never sent to
+  /// /verify-email because backend blocks them from creating their own
+  /// accounts.
+  bool get mustVerifyEmail => _status == AuthStatus.awaitingVerification;
 
   Future<void> initialize() async {
     _setStatus(AuthStatus.loading);
-    final restoredUser = await _authRepository.restoreSession();
-    _user = restoredUser;
-    _errorMessage = null;
-    _setStatus(restoredUser == null ? AuthStatus.unauthenticated : AuthStatus.authenticated);
+    final me = await api.restoreSession();
+    if (me != null) {
+      _user = me;
+      _setStatus(AuthStatus.authenticated);
+    } else {
+      _user = null;
+      _setStatus(AuthStatus.unauthenticated);
+    }
   }
 
-  Future<void> login({
+  // ---- Customer signup flow ----
+
+  Future<void> startSignup({
     required String email,
     required String password,
+    required String fullName,
+    String? phone,
   }) async {
-    await _runAuthAction(() => _authRepository.login(email: email, password: password));
+    _setStatus(AuthStatus.loading);
+    try {
+      await api.register(
+        email: email,
+        password: password,
+        fullName: fullName,
+        phone: phone,
+      );
+      _pendingVerificationEmail = email;
+      _errorMessage = null;
+      _setStatus(AuthStatus.awaitingVerification);
+    } on ApiFailure catch (err) {
+      _errorMessage = err.message;
+      _setStatus(AuthStatus.unauthenticated);
+      rethrow;
+    }
   }
 
-  Future<void> register({
-    required String email,
-    required String password,
-    required UserRole role,
+  Future<void> verifyEmail({required String code}) async {
+    final email = _pendingVerificationEmail;
+    if (email == null) {
+      _errorMessage = 'No pending verification.';
+      _setStatus(AuthStatus.unauthenticated);
+      return;
+    }
+    _setStatus(AuthStatus.loading);
+    try {
+      final res = await api.verifyEmail(email: email, code: code);
+      await storage.saveTokens(
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      );
+      _user = res.user;
+      _pendingVerificationEmail = null;
+      _errorMessage = null;
+      _setStatus(AuthStatus.authenticated);
+    } on ApiFailure catch (err) {
+      _errorMessage = err.message;
+      _setStatus(AuthStatus.awaitingVerification);
+      rethrow;
+    }
+  }
+
+  Future<void> resendVerificationCode() async {
+    final email = _pendingVerificationEmail;
+    if (email == null) return;
+    await api.resendVerification(email);
+  }
+
+  // ---- Change password ----
+
+  /// Admin seeded by `.env` never goes through this — they're treated as
+  /// verified and pre-set. This is exposed for the in-app change-password
+  /// flow (any signed-in user).
+  bool get mustChangePassword => false;
+
+  Future<void> changePassword({
+    required String oldPassword,
+    required String newPassword,
   }) async {
-    await _runAuthAction(
-      () => _authRepository.register(email: email, password: password, role: role),
-    );
+    _setStatus(AuthStatus.loading);
+    try {
+      await apiClient.post('/api/auth/change-password', body: {
+        'oldPassword': oldPassword,
+        'newPassword': newPassword,
+      });
+      _errorMessage = null;
+      _setStatus(AuthStatus.authenticated);
+    } on ApiFailure catch (err) {
+      _errorMessage = err.message;
+      _setStatus(AuthStatus.authenticated);
+      rethrow;
+    }
+  }
+
+  void cancelVerification() {
+    _pendingVerificationEmail = null;
+    _setStatus(AuthStatus.unauthenticated);
+  }
+
+  // ---- Login / logout ----
+
+  Future<void> login({required String email, required String password}) async {
+    _setStatus(AuthStatus.loading);
+    try {
+      final res = await api.login(email: email, password: password);
+      await storage.saveTokens(
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      );
+      _user = res.user;
+      _errorMessage = null;
+      _setStatus(AuthStatus.authenticated);
+    } on ApiFailure catch (err) {
+      _user = null;
+      _errorMessage = err.message;
+      _setStatus(AuthStatus.unauthenticated);
+      rethrow;
+    } on AuthFailure catch (err) {
+      _user = null;
+      _errorMessage = err.message;
+      _setStatus(AuthStatus.unauthenticated);
+      rethrow;
+    }
   }
 
   Future<void> logout() async {
     _setStatus(AuthStatus.loading);
-    await _authRepository.logout();
+    await api.logout();
+    await storage.clearTokens();
     _user = null;
     _errorMessage = null;
+    _pendingVerificationEmail = null;
     _setStatus(AuthStatus.unauthenticated);
   }
 
@@ -59,25 +185,8 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _runAuthAction(Future<AppUser> Function() action) async {
-    _setStatus(AuthStatus.loading);
-    try {
-      _user = await action();
-      _errorMessage = null;
-      _setStatus(AuthStatus.authenticated);
-    } on AuthFailure catch (error) {
-      _user = null;
-      _errorMessage = error.message;
-      _setStatus(AuthStatus.unauthenticated);
-    } catch (_) {
-      _user = null;
-      _errorMessage = 'Authentication failed. Please try again.';
-      _setStatus(AuthStatus.unauthenticated);
-    }
-  }
-
-  void _setStatus(AuthStatus status) {
-    _status = status;
+  void _setStatus(AuthStatus s) {
+    _status = s;
     notifyListeners();
   }
 }

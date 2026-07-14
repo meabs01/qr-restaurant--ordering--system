@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/constants/app_colors.dart';
-import '../../models/user_role.dart';
 import '../../providers/auth_provider.dart';
-import '../../utils/form_validators.dart';
 import '../../widgets/brand_logo.dart';
 import '../../widgets/primary_button.dart';
 
+/// Customer signup. Two-step (locked-in spec): we collect profile + password,
+/// send the email-verification code in the background, then route to
+/// /verify-email to ask the customer for the 6-digit code.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -18,13 +18,16 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _fullNameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
-  UserRole _selectedRole = UserRole.customer;
 
   @override
   void dispose() {
+    _fullNameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -42,7 +45,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const SizedBox(height: 48),
+              const SizedBox(height: 24),
               const Text(
                 'Create Account',
                 textAlign: TextAlign.center,
@@ -50,44 +53,48 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Choose a role for role-based access',
+                "We'll email you a verification code to confirm it's you.",
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textLight),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _fullNameController,
+                textCapitalization: TextCapitalization.words,
+                autofillHints: const [AutofillHints.name],
+                decoration: const InputDecoration(labelText: 'Full name'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Required.' : null,
+              ),
+              const SizedBox(height: 16),
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 decoration: const InputDecoration(labelText: 'Email Address'),
-                validator: FormValidators.email,
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required.';
+                  if (!v.contains('@')) return 'Enter a valid email.';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Phone (optional)'),
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _passwordController,
                 obscureText: true,
-                autofillHints: const [AutofillHints.newPassword],
-                decoration: const InputDecoration(labelText: 'Password'),
-                validator: FormValidators.password,
-              ),
-              const SizedBox(height: 20),
-              SegmentedButton<UserRole>(
-                segments: UserRole.values
-                    .map(
-                      (role) => ButtonSegment<UserRole>(
-                        value: role,
-                        label: Text(role.label),
-                      ),
-                    )
-                    .toList(),
-                selected: {_selectedRole},
-                onSelectionChanged: isLoading
-                    ? null
-                    : (selection) {
-                        setState(() {
-                          _selectedRole = selection.first;
-                        });
-                      },
+                decoration: const InputDecoration(
+                  labelText: 'Password (8+ characters)',
+                ),
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required.';
+                  if (v.length < 8) return 'At least 8 characters.';
+                  return null;
+                },
               ),
               if (auth.errorMessage != null) ...[
                 const SizedBox(height: 16),
@@ -98,10 +105,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ],
               const SizedBox(height: 24),
               PrimaryButton(
-                text: isLoading ? 'Creating account...' : 'Register',
+                text: isLoading ? 'Sending code…' : 'Create account',
                 onPressed: isLoading ? null : _submit,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
               TextButton(
                 onPressed: isLoading ? null : () => context.go('/login'),
                 child: const Text('Already have an account? Login'),
@@ -114,14 +121,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
+    if (!_formKey.currentState!.validate()) return;
+    try {
+      await context.read<AuthProvider>().startSignup(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+            fullName: _fullNameController.text.trim(),
+            phone: _phoneController.text.trim().isEmpty
+                ? null
+                : _phoneController.text.trim(),
+          );
+      if (!mounted) return;
+      context.go('/verify-email');
+    } catch (_) {
+      // error message already shown by the provider
     }
-
-    await context.read<AuthProvider>().register(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-          role: _selectedRole,
-        );
   }
 }

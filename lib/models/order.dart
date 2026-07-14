@@ -1,169 +1,227 @@
-import 'order_item.dart';
+/// Order model — one table, two order types (`in_restaurant` | `remote`).
+/// The status state machine differs per type:
+/// - in_restaurant: placed → payment_confirmed → preparing → ready → served → completed (+ cancelled)
+/// - remote:        placed → payment_confirmed → preparing → dispatched → out_for_delivery → delivered → completed (+ cancelled)
+enum OrderType {
+  inRestaurant('in_restaurant'),
+  remote('remote');
+
+  const OrderType(this.value);
+  final String value;
+
+  String get label => switch (this) {
+        OrderType.inRestaurant => 'In restaurant',
+        OrderType.remote => 'Delivery',
+      };
+
+  static OrderType fromString(String? v) => switch (v) {
+        'remote' => OrderType.remote,
+        _ => OrderType.inRestaurant,
+      };
+}
 
 enum OrderStatus {
-  pending,
-  confirmed,
+  placed,
+  paymentConfirmed,
   preparing,
   ready,
+  dispatched,
+  outForDelivery,
   served,
+  delivered,
   completed,
   cancelled;
 
-  static OrderStatus fromString(String? val) {
-    return OrderStatus.values.firstWhere(
-      (e) => e.name == val,
-      orElse: () => OrderStatus.pending,
-    );
-  }
+  String get value => switch (this) {
+        OrderStatus.placed => 'placed',
+        OrderStatus.paymentConfirmed => 'payment_confirmed',
+        OrderStatus.preparing => 'preparing',
+        OrderStatus.ready => 'ready',
+        OrderStatus.dispatched => 'dispatched',
+        OrderStatus.outForDelivery => 'out_for_delivery',
+        OrderStatus.served => 'served',
+        OrderStatus.delivered => 'delivered',
+        OrderStatus.completed => 'completed',
+        OrderStatus.cancelled => 'cancelled',
+      };
 
-  String get label {
-    switch (this) {
-      case OrderStatus.pending:
-        return 'Pending';
-      case OrderStatus.confirmed:
-        return 'Confirmed';
-      case OrderStatus.preparing:
-        return 'Preparing';
-      case OrderStatus.ready:
-        return 'Ready';
-      case OrderStatus.served:
-        return 'Served';
-      case OrderStatus.completed:
-        return 'Completed';
-      case OrderStatus.cancelled:
-        return 'Cancelled';
-    }
-  }
+  String get label => switch (this) {
+        OrderStatus.placed => 'Placed',
+        OrderStatus.paymentConfirmed => 'Payment confirmed',
+        OrderStatus.preparing => 'Preparing',
+        OrderStatus.ready => 'Ready',
+        OrderStatus.dispatched => 'Dispatched',
+        OrderStatus.outForDelivery => 'Out for delivery',
+        OrderStatus.served => 'Served',
+        OrderStatus.delivered => 'Delivered',
+        OrderStatus.completed => 'Completed',
+        OrderStatus.cancelled => 'Cancelled',
+      };
+
+  /// The stepper steps shown to the customer, in order. Different for
+  /// in-restaurant vs remote (locked-in spec).
+  static List<OrderStatus> flowSteps(OrderType type) => switch (type) {
+        OrderType.inRestaurant => const [
+            OrderStatus.placed,
+            OrderStatus.paymentConfirmed,
+            OrderStatus.preparing,
+            OrderStatus.ready,
+            OrderStatus.served,
+          ],
+        OrderType.remote => const [
+            OrderStatus.placed,
+            OrderStatus.paymentConfirmed,
+            OrderStatus.preparing,
+            OrderStatus.dispatched,
+            OrderStatus.outForDelivery,
+            OrderStatus.delivered,
+          ],
+      };
+
+  static OrderStatus fromString(String? value) => switch (value) {
+        'payment_confirmed' => OrderStatus.paymentConfirmed,
+        'preparing' => OrderStatus.preparing,
+        'ready' => OrderStatus.ready,
+        'dispatched' => OrderStatus.dispatched,
+        'out_for_delivery' => OrderStatus.outForDelivery,
+        'served' => OrderStatus.served,
+        'delivered' => OrderStatus.delivered,
+        'completed' => OrderStatus.completed,
+        'cancelled' => OrderStatus.cancelled,
+        _ => OrderStatus.placed,
+      };
 }
 
 class Order {
   const Order({
     required this.id,
-    required this.restaurantId,
-    this.customerId,
-    this.qrTokenId,
-    this.tableLabel,
+    required this.orderType,
     required this.status,
+    required this.customerId,
+    required this.restaurantId,
     required this.subtotal,
-    required this.tax,
-    required this.serviceCharge,
     required this.total,
-    required this.currency,
-    this.notes,
     required this.placedAt,
-    this.completedAt,
-    required this.paymentStatus,
-    this.paymentReference,
-    this.paymentMethod,
+    required this.trackerCode,
+    this.tableId,
+    this.tableLabel,
+    this.waiterId,
+    this.waiterName,
+    this.deliveryAddress,
+    this.dispatcherId,
+    this.dispatcherName,
+    this.distanceKm,
+    this.dispatchFee,
+    this.paystackReference,
+    this.receiptToken,
     this.items = const [],
   });
 
   final String id;
-  final String restaurantId;
-  final String? customerId;
-  final String? qrTokenId;
-  final String? tableLabel;
+  final OrderType orderType;
   final OrderStatus status;
+  final String customerId;
+  final String restaurantId;
+
+  // in_restaurant
+  final String? tableId;
+  final String? tableLabel;
+  final String? waiterId;
+  final String? waiterName;
+
+  // remote
+  final String? deliveryAddress;
+  final String? dispatcherId;
+  final String? dispatcherName;
+  final double? distanceKm;
+  final double? dispatchFee;
+
+  // money
   final double subtotal;
-  final double tax;
-  final double serviceCharge;
   final double total;
-  final String currency;
-  final String? notes;
+
+  final String? paystackReference;
+  final String? receiptToken;
+
   final DateTime placedAt;
-  final DateTime? completedAt;
-  final String paymentStatus; // 'pending', 'paid', 'failed'
-  final String? paymentReference;
-  final String? paymentMethod;
+  final String trackerCode;
+
   final List<OrderItem> items;
 
-  factory Order.fromJson(Map<String, dynamic> json, [List<OrderItem> items = const []]) {
+  factory Order.fromJson(
+    Map<String, dynamic> json, [
+    List<OrderItem> items = const [],
+  ]) {
+    double parseDouble(Object? v) => switch (v) {
+          num() => v.toDouble(),
+          String() => double.tryParse(v) ?? 0,
+          _ => 0,
+        };
+
     return Order(
       id: json['id'] as String,
-      restaurantId: json['restaurant_id'] as String,
-      customerId: json['customer_id'] as String?,
-      qrTokenId: json['qr_token_id'] as String?,
-      tableLabel: json['table_label'] as String?,
+      orderType: OrderType.fromString(json['orderType'] as String?),
       status: OrderStatus.fromString(json['status'] as String?),
-      subtotal: (json['subtotal'] as num).toDouble(),
-      tax: (json['tax'] as num).toDouble(),
-      serviceCharge: (json['service_charge'] as num).toDouble(),
-      total: (json['total'] as num).toDouble(),
-      currency: json['currency'] as String,
-      notes: json['notes'] as String?,
-      placedAt: DateTime.parse(json['placed_at'] as String),
-      completedAt: json['completed_at'] != null ? DateTime.parse(json['completed_at'] as String) : null,
-      paymentStatus: json['payment_status'] as String? ?? 'pending',
-      paymentReference: json['payment_reference'] as String?,
-      paymentMethod: json['payment_method'] as String?,
+      customerId: json['customerId'] as String? ?? '',
+      restaurantId: json['restaurantId'] as String? ?? '',
+      tableId: json['tableId'] as String?,
+      tableLabel: json['tableLabel'] as String?,
+      waiterId: json['waiterId'] as String?,
+      waiterName: json['waiterName'] as String?,
+      deliveryAddress: json['deliveryAddress'] as String?,
+      dispatcherId: json['dispatcherId'] as String?,
+      dispatcherName: json['dispatcherName'] as String?,
+      distanceKm: json['distanceKm'] == null
+          ? null
+          : parseDouble(json['distanceKm']),
+      dispatchFee: json['dispatchFee'] == null
+          ? null
+          : parseDouble(json['dispatchFee']),
+      subtotal: parseDouble(json['subtotal']),
+      total: parseDouble(json['total']),
+      paystackReference: json['paystackReference'] as String?,
+      receiptToken: json['receiptToken'] as String?,
+      placedAt: DateTime.parse(json['placedAt'] as String),
+      trackerCode: json['trackerCode'] as String? ?? '',
       items: items,
     );
   }
+}
 
-  Map<String, dynamic> toJson() {
-    final Map<String, dynamic> data = {
-      'restaurant_id': restaurantId,
-      'customer_id': customerId,
-      'qr_token_id': qrTokenId,
-      'table_label': tableLabel,
-      'status': status.name,
-      'subtotal': subtotal,
-      'tax': tax,
-      'service_charge': serviceCharge,
-      'total': total,
-      'currency': currency,
-      'notes': notes,
-      'placed_at': placedAt.toIso8601String(),
-      'completed_at': completedAt?.toIso8601String(),
-      'payment_status': paymentStatus,
-      'payment_reference': paymentReference,
-      'payment_method': paymentMethod,
-    };
-    if (id.isNotEmpty) {
-      data['id'] = id;
-    }
-    return data;
-  }
+class OrderItem {
+  const OrderItem({
+    required this.id,
+    required this.orderId,
+    required this.menuItemId,
+    required this.name,
+    required this.quantity,
+    required this.unitPrice,
+    required this.lineTotal,
+  });
 
-  Order copyWith({
-    String? id,
-    String? restaurantId,
-    String? customerId,
-    String? qrTokenId,
-    String? tableLabel,
-    OrderStatus? status,
-    double? subtotal,
-    double? tax,
-    double? serviceCharge,
-    double? total,
-    String? currency,
-    String? notes,
-    DateTime? placedAt,
-    DateTime? completedAt,
-    String? paymentStatus,
-    String? paymentReference,
-    String? paymentMethod,
-    List<OrderItem>? items,
-  }) {
-    return Order(
-      id: id ?? this.id,
-      restaurantId: restaurantId ?? this.restaurantId,
-      customerId: customerId ?? this.customerId,
-      qrTokenId: qrTokenId ?? this.qrTokenId,
-      tableLabel: tableLabel ?? this.tableLabel,
-      status: status ?? this.status,
-      subtotal: subtotal ?? this.subtotal,
-      tax: tax ?? this.tax,
-      serviceCharge: serviceCharge ?? this.serviceCharge,
-      total: total ?? this.total,
-      currency: currency ?? this.currency,
-      notes: notes ?? this.notes,
-      placedAt: placedAt ?? this.placedAt,
-      completedAt: completedAt ?? this.completedAt,
-      paymentStatus: paymentStatus ?? this.paymentStatus,
-      paymentReference: paymentReference ?? this.paymentReference,
-      paymentMethod: paymentMethod ?? this.paymentMethod,
-      items: items ?? this.items,
+  final String id;
+  final String orderId;
+  final String menuItemId;
+  final String name;
+  final int quantity;
+  final double unitPrice;
+  final double lineTotal;
+
+  factory OrderItem.fromJson(Map<String, dynamic> json) {
+    double parseDouble(Object? v) => switch (v) {
+          num() => v.toDouble(),
+          String() => double.tryParse(v) ?? 0,
+          _ => 0,
+        };
+
+    return OrderItem(
+      id: json['id'] as String,
+      orderId: json['orderId'] as String? ?? '',
+      menuItemId: json['menuItemId'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      quantity: (json['quantity'] as num).toInt(),
+      unitPrice: parseDouble(json['unitPrice']),
+      lineTotal: parseDouble(json['lineTotal']),
     );
   }
 }

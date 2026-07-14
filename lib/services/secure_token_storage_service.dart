@@ -18,6 +18,10 @@ class SecureTokenStorageService {
     await _storage.write(key: _refreshTokenKey, value: refreshToken);
   }
 
+  Future<String?> readAccessToken() {
+    return _storage.read(key: _accessTokenKey);
+  }
+
   Future<String?> readRefreshToken() {
     return _storage.read(key: _refreshTokenKey);
   }

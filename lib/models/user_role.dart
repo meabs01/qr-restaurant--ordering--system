@@ -1,25 +1,32 @@
 enum UserRole {
-  customer('customer', 'Customer', '/customer'),
-  admin('admin', 'Admin', '/admin'),
-  deliveryAgent('delivery_agent', 'Delivery Agent', '/delivery');
+  customer,
+  admin,
+  dispatcher,
+  waiter;
 
-  const UserRole(this.value, this.label, this.homeRoute);
+  String get value => switch (this) {
+        UserRole.customer => 'customer',
+        UserRole.admin => 'admin',
+        UserRole.dispatcher => 'dispatcher',
+        UserRole.waiter => 'waiter',
+      };
 
-  final String value;
-  final String label;
-  final String homeRoute;
+  String get label => switch (this) {
+        UserRole.customer => 'Customer',
+        UserRole.admin => 'Admin',
+        UserRole.dispatcher => 'Dispatcher',
+        UserRole.waiter => 'Waiter',
+      };
 
-  static UserRole fromString(String? value) {
-    switch (value) {
-      case 'admin':
-        return UserRole.admin;
-      case 'delivery':
-      case 'delivery_agent':
-      case 'agent':
-        return UserRole.deliveryAgent;
-      case 'customer':
-      default:
-        return UserRole.customer;
-    }
-  }
+  static UserRole fromString(String? value) => switch (value) {
+        'admin' => UserRole.admin,
+        'dispatcher' => UserRole.dispatcher,
+        'waiter' => UserRole.waiter,
+        'customer' => UserRole.customer,
+        _ => UserRole.customer,
+      };
 }
+
+enum WaiterStatus { free, occupied, offline; String get value => name; }
+enum DispatcherAvailability { available, busy, offline; String get value => name; }
+enum VehicleType { bicycle, motorcycle, car; String get value => name; }

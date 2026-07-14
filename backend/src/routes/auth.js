@@ -1,0 +1,310 @@
+'use strict';
+
+const { Router } = require('express');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const { z } = require('zod');
+
+const prisma = require('../prisma');
+const { HttpError } = require('../errors');
+const { signAccessToken, requireAuth } = require('../middleware/auth');
+const { hashPassword, verifyPassword } = require('../utils/passwords');
+const {
+  generateRefreshToken,
+  hashRefreshToken,
+  refreshTokenExpiry,
+} = require('../utils/refreshTokens');
+const { sendEmail, verificationCodeEmail } = require('../services/email');
+const config = require('../config');
+
+const router = Router();
+
+// ---- Helpers -----------------------------------------------------------------
+
+function generateMenuShareToken() {
+  return `mst_${crypto.randomBytes(24).toString('base64url')}`;
+}
+
+function generateTrackerCode() {
+  // MLD-XXXX (4 base32 chars → ~1M combinations; collision-safe for an MVP)
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(4);
+  let out = 'MLD-';
+  for (const b of bytes) out += alphabet[b % alphabet.length];
+  return out;
+}
+
+function generateVerificationCode() {
+  // 6-digit numeric code, leading zeros allowed
+  const n = crypto.randomInt(0, 1_000_000);
+  return n.toString().padStart(6, '0');
+}
+
+async function issueRefreshToken(userId) {
+  const raw = generateRefreshToken();
+  const tokenHash = hashRefreshToken(raw);
+  await prisma.refreshToken.create({
+    data: { userId, tokenHash, expiresAt: refreshTokenExpiry() },
+  });
+  return raw;
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    fullName: user.fullName,
+    phone: user.phone,
+    emailVerified: user.emailVerified,
+    menuShareToken: user.menuShareToken,
+    isActive: user.isActive,
+    // Waiter
+    waiterStatus: user.waiterStatus,
+    waiterProfilePic: user.waiterProfilePic,
+    // Dispatcher
+    vehicleType: user.vehicleType,
+    baseRate: user.baseRate,
+    perKmRate: user.perKmRate,
+    avgDeliveryMinutes: user.avgDeliveryMinutes,
+    rating: user.rating,
+    totalDeliveries: user.totalDeliveries,
+    dispatcherAvailability: user.dispatcherAvailability,
+  };
+}
+
+// ---- Schemas -----------------------------------------------------------------
+
+const registerSchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(8).max(128),
+  fullName: z.string().min(1).max(120),
+  phone: z.string().min(7).max(20).optional(),
+});
+
+const verifyEmailSchema = z.object({
+  email: z.string().email(),
+  code: z.string().length(6),
+});
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+const refreshSchema = z.object({ refreshToken: z.string().min(1) });
+
+const changePasswordSchema = z.object({
+  oldPassword: z.string().min(1),
+  newPassword: z.string().min(8).max(128),
+});
+
+// ---- Routes ------------------------------------------------------------------
+
+// Customer self-signup. Two-step: register creates an unverified user, then
+// /verify-email with the 6-digit code marks them verified and returns tokens.
+router.post('/register', async (req, res, next) => {
+  try {
+    const body = registerSchema.parse(req.body);
+    const email = body.email.toLowerCase();
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new HttpError(409, 'email_taken', 'An account with that email already exists.');
+    }
+    const code = generateVerificationCode();
+    const codeHash = await bcrypt.hash(code, 10);
+    const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
+
+    const passwordHash = await hashPassword(body.password);
+    const user = await prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        role: 'customer',
+        fullName: body.fullName,
+        phone: body.phone,
+        emailVerified: false,
+        emailVerificationHash: codeHash,
+        emailVerificationExpiry: expiresAt,
+        menuShareToken: generateMenuShareToken(),
+      },
+    });
+
+    // Best-effort send — never fail the request because of SMTP problems.
+    try {
+      await sendEmail({
+        to: email,
+        ...verificationCodeEmail({ code, fullName: body.fullName }),
+      });
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[register] failed to send verification email:', e);
+    }
+
+    return res.status(201).json({
+      message: 'verification_required',
+      email,
+      expiresAt: expiresAt.toISOString(),
+      // Dev convenience: when SMTP isn't configured we still return the code so
+      // the app can be developed/tested without a mail server. Logged server-side too.
+      devCode: config.smtp.url ? undefined : code,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/verify-email', async (req, res, next) => {
+  try {
+    const body = verifyEmailSchema.parse(req.body);
+    const email = body.email.toLowerCase();
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) throw new HttpError(404, 'user_not_found', 'No such account.');
+    if (user.emailVerified) {
+      throw new HttpError(409, 'already_verified', 'Email is already verified.');
+    }
+    if (!user.emailVerificationHash || !user.emailVerificationExpiry) {
+      throw new HttpError(400, 'no_code', 'No verification code on file. Please request a new one.');
+    }
+    if (user.emailVerificationExpiry < new Date()) {
+      throw new HttpError(410, 'code_expired', 'Verification code expired. Please request a new one.');
+    }
+    const ok = await bcrypt.compare(body.code, user.emailVerificationHash);
+    if (!ok) throw new HttpError(401, 'invalid_code', 'That code is incorrect.');
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerified: true,
+        emailVerificationHash: null,
+        emailVerificationExpiry: null,
+      },
+    });
+
+    const accessToken = signAccessToken(updated);
+    const refreshToken = await issueRefreshToken(updated.id);
+    return res.json({ user: publicUser(updated), accessToken, refreshToken });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/resend-verification', async (req, res, next) => {
+  try {
+    const { email } = z.object({ email: z.string().email() }).parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    if (!user) throw new HttpError(404, 'user_not_found', 'No such account.');
+    if (user.emailVerified) {
+      throw new HttpError(409, 'already_verified', 'Email is already verified.');
+    }
+    const code = generateVerificationCode();
+    const codeHash = await bcrypt.hash(code, 10);
+    const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerificationHash: codeHash, emailVerificationExpiry: expiresAt },
+    });
+    try {
+      await sendEmail({
+        to: user.email,
+        ...verificationCodeEmail({ code, fullName: user.fullName }),
+      });
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[resend-verification] send failed:', e);
+    }
+    return res.json({
+      message: 'code_resent',
+      expiresAt: expiresAt.toISOString(),
+      devCode: config.smtp.url ? undefined : code,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/login', async (req, res, next) => {
+  try {
+    const body = loginSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
+    if (!user || !user.isActive) {
+      throw new HttpError(401, 'invalid_credentials', 'Email or password is incorrect.');
+    }
+    const ok = await verifyPassword(body.password, user.passwordHash);
+    if (!ok) {
+      throw new HttpError(401, 'invalid_credentials', 'Email or password is incorrect.');
+    }
+    // Customers must verify email before login completes (locked-in spec).
+    if (user.role === 'customer' && !user.emailVerified) {
+      throw new HttpError(403, 'email_not_verified', 'Please verify your email before logging in.');
+    }
+    const accessToken = signAccessToken(user);
+    const refreshToken = await issueRefreshToken(user.id);
+    return res.json({ user: publicUser(user), accessToken, refreshToken });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/refresh', async (req, res, next) => {
+  try {
+    const { refreshToken } = refreshSchema.parse(req.body);
+    const tokenHash = hashRefreshToken(refreshToken);
+    const record = await prisma.refreshToken.findUnique({ where: { tokenHash } });
+    if (!record || record.revokedAt || record.expiresAt < new Date()) {
+      throw new HttpError(401, 'invalid_refresh', 'Refresh token is invalid or expired.');
+    }
+    await prisma.refreshToken.update({
+      where: { id: record.id },
+      data: { revokedAt: new Date() },
+    });
+    const user = await prisma.user.findUnique({ where: { id: record.userId } });
+    if (!user || !user.isActive) {
+      throw new HttpError(401, 'invalid_refresh', 'Refresh token is invalid or expired.');
+    }
+    const newAccessToken = signAccessToken(user);
+    const newRefreshToken = await issueRefreshToken(user.id);
+    return res.json({ accessToken: newAccessToken, refreshToken: newRefreshToken });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/change-password', requireAuth, async (req, res, next) => {
+  try {
+    const body = changePasswordSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.auth.sub } });
+    if (!user) throw new HttpError(404, 'user_not_found', 'User no longer exists.');
+    const ok = await verifyPassword(body.oldPassword, user.passwordHash);
+    if (!ok) throw new HttpError(401, 'invalid_credentials', 'Current password is incorrect.');
+    const passwordHash = await hashPassword(body.newPassword);
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/logout', requireAuth, async (req, res, next) => {
+  try {
+    await prisma.refreshToken.updateMany({
+      where: { userId: req.auth.sub, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/me', requireAuth, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.auth.sub } });
+    if (!user) throw new HttpError(404, 'user_not_found', 'User no longer exists.');
+    return res.json({ user: publicUser(user) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+module.exports = router;
