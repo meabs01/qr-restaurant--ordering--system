@@ -3,9 +3,16 @@ import 'package:provider/provider.dart';
 
 import 'config/api_config.dart';
 import 'providers/auth_provider.dart';
+import 'providers/cart_provider.dart';
+import 'providers/menu_provider.dart';
 import 'providers/restaurant_provider.dart';
+import 'providers/waiter_provider.dart';
 import 'repositories/contracts.dart';
+import 'repositories/http_menu_repository.dart';
+import 'repositories/http_order_repository.dart';
 import 'repositories/http_restaurant_repository.dart';
+import 'repositories/http_table_repository.dart';
+import 'repositories/http_waiter_repository.dart';
 import 'routes/app_router.dart';
 import 'services/api_client.dart';
 import 'services/auth_api.dart';
@@ -34,6 +41,10 @@ class _MelodianAppState extends State<MelodianApp> {
   late final ApiClient _apiClient;
   late final AuthApi _authApi;
   late final RestaurantRepository _restaurantRepository;
+  late final HttpTableRepository _tableRepository;
+  late final HttpMenuRepository _menuRepository;
+  late final HttpWaiterRepository _waiterRepository;
+  late final HttpOrderRepository _orderRepository;
   late final AuthProvider _authProvider;
 
   @override
@@ -43,6 +54,10 @@ class _MelodianAppState extends State<MelodianApp> {
     _apiClient = ApiClient(tokenProvider: () => _storage.readAccessToken());
     _authApi = AuthApi(_apiClient);
     _restaurantRepository = HttpRestaurantRepository(_apiClient);
+    _tableRepository = HttpTableRepository(_apiClient);
+    _menuRepository = HttpMenuRepository(_apiClient);
+    _waiterRepository = HttpWaiterRepository(_apiClient);
+    _orderRepository = HttpOrderRepository(_apiClient);
     _authProvider = AuthProvider(
       api: _authApi,
       storage: _storage,
@@ -63,7 +78,16 @@ class _MelodianAppState extends State<MelodianApp> {
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<RestaurantProvider>(
-          create: (_) => RestaurantProvider(_restaurantRepository),
+          create: (_) => RestaurantProvider(_restaurantRepository, _tableRepository),
+        ),
+        ChangeNotifierProvider<MenuProvider>(
+          create: (_) => MenuProvider(_menuRepository),
+        ),
+        ChangeNotifierProvider<WaiterProvider>(
+          create: (_) => WaiterProvider(_waiterRepository),
+        ),
+        ChangeNotifierProvider<CartProvider>(
+          create: (_) => CartProvider(_orderRepository),
         ),
       ],
       child: Builder(

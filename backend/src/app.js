@@ -10,6 +10,10 @@ const errorMiddleware = require('./middleware/error');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const restaurantRoutes = require('./routes/restaurant');
+const menuRoutes = require('./routes/menu');
+const tablesRoutes = require('./routes/tables');
+const waitersRoutes = require('./routes/waiters');
+const ordersRoutes = require('./routes/orders');
 
 function createApp() {
   const app = express();
@@ -34,6 +38,10 @@ function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/restaurant', restaurantRoutes);
+  app.use('/api/menu', menuRoutes);
+  app.use('/api/tables', tablesRoutes);
+  app.use('/api/waiters', waitersRoutes);
+  app.use('/api/orders', ordersRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use(errorMiddleware);

@@ -44,4 +44,16 @@ function generateMenuQrToken() {
   return `menu-${crypto.randomBytes(24).toString('base64url')}`;
 }
 
-module.exports = { generateSignedToken, verifySignedToken, generateMenuQrToken };
+function generateTableQrToken() {
+  // Tables are public by design — anyone with this string can browse the
+  // menu. The token is signed in the DB row so it can be soft-revoked, but
+  // it does not need an HMAC for that to work (the lookup is by indexed col).
+  return `tbl-${crypto.randomBytes(18).toString('base64url')}`;
+}
+
+module.exports = {
+  generateSignedToken,
+  verifySignedToken,
+  generateMenuQrToken,
+  generateTableQrToken,
+};
