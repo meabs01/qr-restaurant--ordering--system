@@ -9,7 +9,7 @@ import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
 import '../screens/auth/splash_screen.dart';
 import '../screens/auth/verify_email_screen.dart';
-import '../screens/customer/customer_home_screen.dart';
+import '../screens/customer/customer_shell_screen.dart';
 import '../screens/dispatch/dispatch_agent_home_screen.dart';
 import '../screens/waiter/waiter_home_screen.dart';
 
@@ -37,8 +37,7 @@ class AppRouter {
   bool _isAuthRoute(String loc) =>
       loc == '/login' ||
       loc == '/register' ||
-      loc == '/verify-email' ||
-      loc == '/splash';
+      loc == '/verify-email';
 
   GoRouter get router {
     return GoRouter(
@@ -49,7 +48,7 @@ class AppRouter {
         final auth = _authProvider;
         final status = auth.status;
 
-        // Splash holds while we figure out whether there's a session.
+        // Splash holds ONLY while we figure out whether there's a session.
         if (status == AuthStatus.initial || status == AuthStatus.loading) {
           return location == '/splash' ? null : '/splash';
         }
@@ -59,14 +58,19 @@ class AppRouter {
           return location == '/verify-email' ? null : '/verify-email';
         }
 
+        // Splash is transient — once auth is resolved we must leave it.
+        final onSplash = location == '/splash';
         final signedIn = auth.isAuthenticated;
+
         if (!signedIn) {
-          return _isAuthRoute(location) ? null : '/login';
+          // Unauthenticated: only login/register/verify-email are valid.
+          // Splash and anything else yield to /login.
+          return (onSplash || !_isAuthRoute(location)) ? '/login' : null;
         }
 
         final user = auth.user!;
-        // Auth route when already signed in → bounce to role home.
-        if (_isAuthRoute(location)) return _roleHome(user.role);
+        // Authenticated: bounce away from any auth or splash route.
+        if (onSplash || _isAuthRoute(location)) return _roleHome(user.role);
 
         // Cross-role deep link → bounce to the user's own role home.
         final expectedHome = _roleHome(user.role);
@@ -79,7 +83,7 @@ class AppRouter {
         for (final p in rolePrefixes[user.role]!) {
           if (location.startsWith(p)) return expectedHome;
         }
-        return location == expectedHome ? null : null;
+        return null;
       },
       routes: [
         GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
@@ -92,7 +96,7 @@ class AppRouter {
         ),
         GoRoute(
           path: '/customer',
-          builder: (_, __) => const CustomerHomeScreen(),
+          builder: (_, __) => const CustomerShellScreen(),
         ),
         GoRoute(
           path: '/admin',

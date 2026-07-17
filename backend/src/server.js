@@ -1,8 +1,10 @@
 'use strict';
 
+const http = require('http');
 const config = require('./config');
 const { createApp } = require('./app');
 const { ensureAdminExists } = require('./services/adminBootstrap');
+const { attach: attachRealtime } = require('./realtime');
 
 (async function start() {
   try {
@@ -20,7 +22,10 @@ const { ensureAdminExists } = require('./services/adminBootstrap');
   }
 
   const app = createApp();
-  app.listen(config.port, () => {
+  const server = http.createServer(app);
+  attachRealtime(server);
+
+  server.listen(config.port, () => {
     // eslint-disable-next-line no-console
     console.log(`melodian-backend listening on :${config.port} (${config.nodeEnv})`);
   });

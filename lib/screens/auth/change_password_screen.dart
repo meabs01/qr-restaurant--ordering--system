@@ -4,12 +4,13 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../widgets/brand_logo.dart';
+import '../../widgets/melodian_toast.dart';
+import '../../widgets/password_strength_checklist.dart';
 import '../../widgets/primary_button.dart';
 
-/// Forced password change screen — build plan §4. Reachable only when
-/// `users.must_change_password = true` (set by the admin seed script).
-/// On success the backend flips the flag to false; the router then frees
-/// the user into their role home.
+/// In-app change-password flow. Used by the Account page and reachable from
+/// the router when an admin forces a password reset. Reuses the shared
+/// password-strength checklist and adds an eye toggle on both fields.
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
 
@@ -21,6 +22,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _oldController = TextEditingController();
   final _newController = TextEditingController();
+  bool _obscureOld = true;
+  bool _obscureNew = true;
 
   @override
   void dispose() {
@@ -46,7 +49,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const SizedBox(height: 48),
+              const SizedBox(height: 32),
               const Text(
                 'Set a new password',
                 textAlign: TextAlign.center,
@@ -60,23 +63,46 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
               const SizedBox(height: 32),
               TextFormField(
                 controller: _oldController,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Current password'),
+                obscureText: _obscureOld,
+                decoration: InputDecoration(
+                  labelText: 'Current password',
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscureOld
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined),
+                    onPressed: () =>
+                        setState(() => _obscureOld = !_obscureOld),
+                  ),
+                ),
                 validator: (v) =>
                     (v == null || v.isEmpty) ? 'Required.' : null,
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _newController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'New password (8+ characters)',
+                obscureText: _obscureNew,
+                decoration: InputDecoration(
+                  labelText: 'New password',
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscureNew
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined),
+                    onPressed: () =>
+                        setState(() => _obscureNew = !_obscureNew),
+                  ),
                 ),
+                onChanged: (_) => setState(() {}),
                 validator: (v) {
                   if (v == null || v.isEmpty) return 'Required.';
-                  if (v.length < 8) return 'Password must be at least 8 characters.';
+                  if (!isStrongPassword(v)) {
+                    return 'Password does not meet all criteria below.';
+                  }
                   return null;
                 },
+              ),
+              const SizedBox(height: 12),
+              PasswordStrengthChecklist(
+                checks: standardPasswordChecks(_newController.text),
               ),
               if (auth.errorMessage != null) ...[
                 const SizedBox(height: 16),
@@ -99,13 +125,25 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    await context.read<AuthProvider>().changePassword(
-          oldPassword: _oldController.text,
-          newPassword: _newController.text,
-        );
-    if (!mounted) return;
-    if (context.read<AuthProvider>().mustChangePassword == false) {
-      context.go('/');
+    final auth = context.read<AuthProvider>();
+    try {
+      await auth.changePassword(
+        oldPassword: _oldController.text,
+        newPassword: _newController.text,
+      );
+      if (!mounted) return;
+      if (auth.status == AuthStatus.authenticated) {
+        showMelodianToast(context, 'Password updated', type: ToastType.success);
+        if (auth.mustChangePassword) {
+          context.go('/');
+        } else {
+          Navigator.of(context).pop();
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        showMelodianToast(context, '$e', type: ToastType.error);
+      }
     }
   }
 }

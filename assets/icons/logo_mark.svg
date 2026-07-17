@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Melodian app icon">
+  <defs>
+    <!-- Rounded square background: brand orange with a soft inner highlight -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF8533"/>
+      <stop offset="60%" stop-color="#FF6600"/>
+      <stop offset="100%" stop-color="#E54E00"/>
+    </linearGradient>
+    <!-- Inner top-light highlight -->
+    <radialGradient id="hl" cx="50%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <!-- White for icon foreground -->
+    <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFF1E6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square background -->
+  <rect x="0" y="0" width="256" height="256" rx="56" ry="56" fill="url(#bg)"/>
+  <rect x="0" y="0" width="256" height="256" rx="56" ry="56" fill="url(#hl)"/>
+
+  <!-- ============================================================ -->
+  <!-- MARK: white "M" formed of two musical eighth-note beams.      -->
+  <!-- Sized for a 256x256 canvas with comfortable safe-area.        -->
+  <!-- ============================================================ -->
+  <g transform="translate(40,52)">
+    <!-- Left leg: note head + stem + beam -->
+    <ellipse cx="14" cy="148" rx="22" ry="14" transform="rotate(-18 14 148)" fill="url(#fg)"/>
+    <path d="M34 145 Q36 80 38 16 L52 16 Q50 80 48 148 Z" fill="url(#fg)"/>
+    <path d="M38 16 Q72 8 102 22 L102 38 Q72 28 52 36 Z" fill="url(#fg)"/>
+
+    <!-- Right leg: mirrored -->
+    <ellipse cx="154" cy="148" rx="22" ry="14" transform="rotate(18 154 148)" fill="url(#fg)"/>
+    <path d="M134 145 Q132 80 130 16 L116 16 Q118 80 120 148 Z" fill="url(#fg)"/>
+    <path d="M130 16 Q96 8 66 22 L66 38 Q96 28 116 36 Z" fill="url(#fg)" opacity="0.7"/>
+
+    <!-- Center bridge: small note + flag pair -->
+    <circle cx="84" cy="124" r="8" fill="url(#fg)"/>
+    <path d="M90 124 L90 78 Q106 72 118 80 L118 88 Q106 82 96 86 L96 124 Z" fill="url(#fg)"/>
+  </g>
+</svg>

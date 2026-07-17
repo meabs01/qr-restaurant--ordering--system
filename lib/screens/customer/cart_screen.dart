@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../models/menu_item.dart';
 import '../../providers/cart_provider.dart';
+import '../../widgets/empty_state.dart';
 import '../../widgets/primary_button.dart';
 import 'checkout_screen.dart';
+import 'remote_checkout_screen.dart';
 
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
@@ -20,7 +22,11 @@ class CartScreen extends StatelessWidget {
         children: [
           Expanded(
             child: entries.isEmpty
-                ? const Center(child: Text('Your cart is empty.'))
+                ? const EmptyState(
+                    icon: Icons.shopping_bag_outlined,
+                    title: 'Your cart is empty',
+                    subtitle: 'Browse the menu and add something delicious.',
+                  )
                 : ListView.separated(
                     itemCount: entries.length,
                     separatorBuilder: (_, __) => const Divider(height: 0),
@@ -46,9 +52,11 @@ class CartScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   PrimaryButton(
-                    text: 'Checkout',
+                    text: cart.isDelivery ? 'Delivery checkout' : 'Checkout',
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => const CheckoutScreen(),
+                      builder: (_) => cart.isDelivery
+                          ? const RemoteCheckoutScreen()
+                          : const CheckoutScreen(),
                     )),
                   ),
                 ],

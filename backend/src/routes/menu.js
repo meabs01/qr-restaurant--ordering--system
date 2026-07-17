@@ -1,13 +1,44 @@
 'use strict';
 
+const path = require('path');
+const fs = require('fs');
 const { Router } = require('express');
 const { z } = require('zod');
+const multer = require('multer');
 
 const prisma = require('../prisma');
 const { HttpError } = require('../errors');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = Router();
+
+// Image uploads land in backend/uploads/, served statically from /uploads.
+// Filenames are timestamp + random suffix to avoid collisions; the stored
+// `imageUrl` is the relative path so it resolves on any host (dev or Render).
+const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
+if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+      const safe = `menu-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      cb(null, safe);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (_req, file, cb) => {
+    // Accept by content-type OR by file extension. Some Android image pickers
+    // send the bytes with a generic/empty content-type but a correct filename,
+    // so falling back to the extension keeps legit uploads from being rejected.
+    const okType = /^image\/(jpe?g|png|webp|gif)$/i.test(file.mimetype);
+    const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
+    const okExt = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext);
+    if (okType || okExt) return cb(null, true);
+    cb(new HttpError(400, 'invalid_image', 'Image must be JPG, PNG, WEBP, or GIF.'));
+  },
+});
 
 function menuItemFromRow(row) {
   return {
@@ -78,12 +109,32 @@ const menuItemSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
   price: z.number().nonnegative(),
-  imageUrl: z.string().url().optional().nullable(),
+  // Relative path (e.g. /uploads/menu-...) or a full URL — both stored as-is.
+  imageUrl: z.string().max(500).optional().nullable(),
   category: z.string().max(60).optional().nullable(),
   available: z.boolean().optional(),
   stock: z.number().int().nonnegative().optional(),
   lowStockThreshold: z.number().int().nonnegative().optional(),
 });
+
+// Admin: upload a food image. Returns the relative URL to store on the item.
+// The image is optional end-to-end — items without one render a placeholder.
+router.post(
+  '/admin/upload-image',
+  requireAuth,
+  requireRole('admin'),
+  upload.single('image'),
+  (req, res, next) => {
+    try {
+      if (!req.file) {
+        throw new HttpError(400, 'no_image', 'Attach an image file.');
+      }
+      return res.json({ imageUrl: `/uploads/${req.file.filename}` });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
 
 router.post('/admin', requireAuth, requireRole('admin'), async (req, res, next) => {
   try {

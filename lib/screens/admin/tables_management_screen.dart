@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/constants/app_colors.dart';
 import '../../models/people.dart';
 import '../../repositories/http_table_repository.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/melodian_toast.dart';
 
+/// Admin table management — list, create, toggle active, regenerate QR.
+/// Rendered as a body inside the AdminDashboard shell (no AppBar).
 class TablesManagementScreen extends StatefulWidget {
   const TablesManagementScreen({super.key});
   @override
@@ -21,7 +26,7 @@ class _TablesManagementScreenState extends State<TablesManagementScreen> {
   void initState() {
     super.initState();
     _repo = context.read<HttpTableRepository>();
-    _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
 
   Future<void> _refresh() async {
@@ -50,46 +55,114 @@ class _TablesManagementScreenState extends State<TablesManagementScreen> {
           decoration: const InputDecoration(labelText: 'Label (e.g. Table 1)'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            onPressed: () =>
+                Navigator.pop(context, controller.text.trim()),
             child: const Text('Create'),
           ),
         ],
       ),
     );
     if (label == null || label.isEmpty) return;
-    await _repo.createForAdmin(label);
-    await _refresh();
+    try {
+      await _repo.createForAdmin(label);
+      await _refresh();
+      if (mounted) {
+        showMelodianToast(context, 'Table created', type: ToastType.success);
+      }
+    } catch (e) {
+      if (mounted) {
+        showMelodianToast(context, '$e', type: ToastType.error);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Tables & QR codes')),
-      body: _isLoading && _tables.isEmpty
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(child: Text(_error!))
-              : RefreshIndicator(
-                  onRefresh: _refresh,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _tables.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) => _TableCard(
-                      table: _tables[i],
-                      onChanged: _refresh,
-                    ),
-                  ),
-                ),
+      backgroundColor: const Color(0xFFF6F7F9),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                const Text('Tables',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark)),
+                const Spacer(),
+                Text('${_tables.length}',
+                    style: const TextStyle(color: AppColors.textLight)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _isLoading && _tables.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null && _tables.isEmpty
+                    ? _ErrorState(message: _error!, onRetry: _refresh)
+                    : _tables.isEmpty
+                        ? ListView(
+                            children: [
+                              const SizedBox(height: 40),
+                              EmptyState(
+                                icon: Icons.table_restaurant_rounded,
+                                title: 'No tables yet',
+                                subtitle:
+                                    'Create the tables your customers will scan from.',
+                                actionLabel: 'Add table',
+                                onAction: _add,
+                              ),
+                            ],
+                          )
+                        : RefreshIndicator(
+                            onRefresh: _refresh,
+                            child: ListView.separated(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                              itemCount: _tables.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (_, i) => _TableCard(
+                                table: _tables[i],
+                                onChanged: _refresh,
+                              ),
+                            ),
+                          ),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         onPressed: _add,
         icon: const Icon(Icons.add),
         label: const Text('Add table'),
       ),
     );
   }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: onRetry, child: const Text('Retry')),
+          ]),
+        ),
+      );
 }
 
 class _TableCard extends StatelessWidget {
@@ -100,7 +173,10 @@ class _TableCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<HttpTableRepository>();
-    return Card(
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 0,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -111,14 +187,29 @@ class _TableCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     table.label,
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                 ),
                 Switch(
                   value: table.isActive,
+                  activeThumbColor: AppColors.primary,
                   onChanged: (v) async {
-                    await repo.setActive(table.id, v);
-                    await onChanged();
+                    try {
+                      await repo.setActive(table.id, v);
+                      await onChanged();
+                      if (context.mounted) {
+                        showMelodianToast(
+                          context,
+                          v ? 'Table enabled' : 'Table disabled',
+                          type: ToastType.success,
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        showMelodianToast(context, '$e', type: ToastType.error);
+                      }
+                    }
                   },
                 ),
               ],
@@ -126,7 +217,11 @@ class _TableCard extends StatelessWidget {
             const SizedBox(height: 8),
             Center(
               child: Container(
-                color: Colors.white,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
                 padding: const EdgeInsets.all(8),
                 child: QrImageView(
                   data: table.qrToken,
@@ -140,13 +235,24 @@ class _TableCard extends StatelessWidget {
             SelectableText(
               table.qrToken,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+              style: const TextStyle(
+                  fontSize: 11, fontFamily: 'monospace', color: Colors.black54),
             ),
             const SizedBox(height: 4),
             TextButton.icon(
               onPressed: () async {
-                await repo.regenerateQr(table.id);
-                await onChanged();
+                try {
+                  await repo.regenerateQr(table.id);
+                  await onChanged();
+                  if (context.mounted) {
+                    showMelodianToast(context, 'QR regenerated',
+                        type: ToastType.success);
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    showMelodianToast(context, '$e', type: ToastType.error);
+                  }
+                }
               },
               icon: const Icon(Icons.refresh, size: 18),
               label: const Text('Regenerate QR'),

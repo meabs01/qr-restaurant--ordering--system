@@ -13,6 +13,7 @@ class CartProvider extends ChangeNotifier {
   final Map<MenuItem, int> _items = {};
   String? _notes;
   String? _tableId;
+  bool _isDelivery = false;
   bool _isCheckingOut = false;
   String? _checkoutError;
   Order? _lastPlaced;
@@ -21,6 +22,7 @@ class CartProvider extends ChangeNotifier {
   int get itemCount => _items.values.fold(0, (s, q) => s + q);
   String? get notes => _notes;
   String? get tableId => _tableId;
+  bool get isDelivery => _isDelivery;
   bool get isCheckingOut => _isCheckingOut;
   String? get checkoutError => _checkoutError;
   Order? get lastPlacedOrder => _lastPlaced;
@@ -31,6 +33,13 @@ class CartProvider extends ChangeNotifier {
 
   void setTableId(String? tableId) {
     _tableId = tableId;
+    _isDelivery = false; // scanned table implies dine-in
+    notifyListeners();
+  }
+
+  void startDelivery() {
+    _tableId = null;
+    _isDelivery = true;
     notifyListeners();
   }
 

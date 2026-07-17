@@ -15,6 +15,11 @@ class ApiClient {
 
   final http.Client _client;
 
+  /// Hard ceiling on any single request. Without this, an unreachable backend
+  /// (e.g. Render free-tier spun down, or a black-holed host) hangs on the OS
+  /// TCP connect timeout — minutes — which freezes the UI.
+  static const _timeout = Duration(seconds: 15);
+
   /// Returns the current access token, or null if not signed in. Read on every
   /// request so a fresh login (or logout) takes effect immediately.
   final Future<String?> Function() tokenProvider;
@@ -44,33 +49,41 @@ class ApiClient {
 
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     final token = await tokenProvider();
-    final res = await _client.get(_uri(path, query), headers: _headers(token));
+    final res = await _client
+        .get(_uri(path, query), headers: _headers(token))
+        .timeout(_timeout);
     return _decode(res);
   }
 
   Future<dynamic> post(String path, {Object? body}) async {
     final token = await tokenProvider();
-    final res = await _client.post(
-      _uri(path),
-      headers: _headers(token, jsonBody: true),
-      body: body == null ? null : jsonEncode(body),
-    );
+    final res = await _client
+        .post(
+          _uri(path),
+          headers: _headers(token, jsonBody: true),
+          body: body == null ? null : jsonEncode(body),
+        )
+        .timeout(_timeout);
     return _decode(res);
   }
 
   Future<dynamic> patch(String path, {Object? body}) async {
     final token = await tokenProvider();
-    final res = await _client.patch(
-      _uri(path),
-      headers: _headers(token, jsonBody: true),
-      body: body == null ? null : jsonEncode(body),
-    );
+    final res = await _client
+        .patch(
+          _uri(path),
+          headers: _headers(token, jsonBody: true),
+          body: body == null ? null : jsonEncode(body),
+        )
+        .timeout(_timeout);
     return _decode(res);
   }
 
   Future<dynamic> delete(String path) async {
     final token = await tokenProvider();
-    final res = await _client.delete(_uri(path), headers: _headers(token));
+    final res = await _client
+        .delete(_uri(path), headers: _headers(token))
+        .timeout(_timeout);
     return _decode(res);
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'dart:io';
 
 import '../models/menu_item.dart';
 import '../repositories/http_menu_repository.dart';
@@ -96,5 +97,10 @@ class MenuProvider extends ChangeNotifier {
     await _repo.delete(id);
     _items = _items.where((m) => m.id != id).toList();
     notifyListeners();
+  }
+
+  /// Upload an image file and return the relative URL to store on an item.
+  Future<String> uploadImage(File file) {
+    return _repo.uploadImage(file);
   }
 }

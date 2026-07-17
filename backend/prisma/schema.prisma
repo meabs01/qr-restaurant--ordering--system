@@ -7,8 +7,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum UserRole {
@@ -202,7 +203,9 @@ model Order {
   trackerCode     String      @unique @map("tracker_code")
   receiptToken    String?     @unique @map("receipt_token")
 
+  notes           String?     @db.Text
   placedAt        DateTime    @default(now()) @map("placed_at") @db.Timestamptz
+  completedAt     DateTime?   @map("completed_at") @db.Timestamptz
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
   customer    User              @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Restrict)
@@ -225,6 +228,10 @@ model OrderItem {
   id         String   @id @default(uuid()) @db.Uuid
   orderId    String   @map("order_id") @db.Uuid
   menuItemId String   @map("menu_item_id") @db.Uuid
+  // Menu item name snapshotted at order time so receipts/history stay correct
+  // even if the menu item is later renamed or deleted. Default keeps the
+  // migration safe against any pre-existing rows.
+  name       String   @default("")
   quantity   Int
   unitPrice  Decimal  @map("unit_price") @db.Decimal(10, 2)
   lineTotal  Decimal  @map("line_total") @db.Decimal(10, 2)

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/menu_provider.dart';
-import '../../providers/waiter_provider.dart';
-import '../../widgets/brand_logo.dart';
-import '../orders/order_history_screen.dart';
+import '../../widgets/app_shell.dart';
+import 'admin_analytics_screen.dart';
+import 'admin_orders_screen.dart';
 import 'menu_management_screen.dart';
 import 'staff_management_screen.dart';
 import 'tables_management_screen.dart';
 
-/// Admin home. Lists the four entry points: menu management, tables (with
-/// QR), staff (dispatchers + waiters), and order queue. Each entry point is
-/// built out in its own screen so this file stays small.
+/// Admin home — the shared branded shell with five tabs (Dashboard, Menu,
+/// Tables, Staff, Orders). Tabs are kept mounted in an IndexedStack so each
+/// preserves its scroll/state.
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
 
@@ -21,100 +22,62 @@ class AdminDashboardScreen extends StatefulWidget {
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  int _index = 0;
+
+  static const _labels = ['Home', 'Menu', 'Tables', 'Staff', 'Orders'];
+  static const _icons = [
+    Icons.bar_chart_rounded,
+    Icons.restaurant_menu_rounded,
+    Icons.table_restaurant_rounded,
+    Icons.badge_rounded,
+    Icons.receipt_long_rounded,
+  ];
+
+  late final List<Widget> _tabs = const [
+    AdminAnalyticsScreen(),
+    MenuManagementScreen(),
+    TablesManagementScreen(),
+    StaffManagementScreen(),
+    AdminOrdersScreen(),
+  ];
+
   @override
   void initState() {
     super.initState();
-    // Kick off initial loads so the entry-point screens render fast.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<MenuProvider>().loadAllForAdmin();
-      context.read<WaiterProvider>().loadFree();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user;
-    return Scaffold(
-      appBar: AppBar(
-        title: const BrandLogo(),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: 'Logout',
-            icon: const Icon(Icons.logout),
-            onPressed: context.read<AuthProvider>().logout,
-          ),
-        ],
+    return AppShell(
+      header: SharedHeader(
+        name: user?.fullName ?? 'Admin',
+        email: user?.email ?? '',
+        roleLabel: user?.role.label,
+        trailing: IconButton(
+          tooltip: 'Log out',
+          icon: const Icon(Icons.logout, color: Colors.white),
+          onPressed: () => context.read<AuthProvider>().logout(),
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text('Hi ${user?.fullName ?? 'admin'}',
-              style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 4),
-          Text('Signed in as ${user?.email ?? ''}'),
-          const SizedBox(height: 24),
-          _AdminTile(
-            icon: Icons.restaurant_menu,
-            title: 'Menu',
-            subtitle: 'Add, edit, toggle availability, manage stock.',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const MenuManagementScreen(),
-            )),
-          ),
-          _AdminTile(
-            icon: Icons.table_restaurant,
-            title: 'Tables & QR codes',
-            subtitle: 'Create the in-restaurant table QR codes customers scan.',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const TablesManagementScreen(),
-            )),
-          ),
-          _AdminTile(
-            icon: Icons.badge,
-            title: 'Staff',
-            subtitle: 'Create and manage dispatcher + waiter accounts.',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const StaffManagementScreen(),
-            )),
-          ),
-          _AdminTile(
-            icon: Icons.receipt_long,
-            title: 'Orders',
-            subtitle: 'Live order queue (realtime lands in Step 8).',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => const OrderHistoryScreen(),
-            )),
-          ),
+      body: IndexedStack(index: _index, children: _tabs),
+      bottomNav: AnimatedBottomNav(
+        index: _index,
+        items: [
+          for (int i = 0; i < _labels.length; i++)
+            NavItem(icon: _icons[i], label: _labels[i]),
         ],
+        onChanged: (i) => setState(() => _index = i),
       ),
     );
   }
 }
 
-class _AdminTile extends StatelessWidget {
-  const _AdminTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: Icon(icon, size: 32),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
-      ),
-    );
-  }
+/// Convenience typed color accessor used elsewhere in the admin tree.
+class AdminAccents {
+  AdminAccents._();
+  static const Color brand = AppColors.primary;
 }

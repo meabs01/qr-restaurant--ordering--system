@@ -80,4 +80,34 @@ class AuthApi {
       // Local cleanup below is the source of truth for the client.
     }
   }
+
+  /// Update the signed-in user's profile (full name and/or phone). Returns
+  /// the refreshed user object from the backend.
+  Future<AppUser> updateProfile({String? fullName, String? phone}) async {
+    final res = await _api.patch('/api/auth/me', body: {
+      if (fullName != null) 'fullName': fullName,
+      if (phone != null) 'phone': phone,
+    });
+    return AppUser.fromJson(Map<String, dynamic>.from(res['user']));
+  }
+
+  /// Step 1 of forgot-password: request a reset OTP via email. Returns the
+  /// dev code in mock mode (no SMTP) so the app can complete the flow.
+  Future<String?> requestPasswordReset(String email) async {
+    final res = await _api.post('/api/auth/forgot-password', body: {'email': email});
+    return res['devCode'] as String?;
+  }
+
+  /// Step 2 of forgot-password: verify the OTP and set the new password.
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await _api.post('/api/auth/reset-password', body: {
+      'email': email,
+      'code': code,
+      'newPassword': newPassword,
+    });
+  }
 }

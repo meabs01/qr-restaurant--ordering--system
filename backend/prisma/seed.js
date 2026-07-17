@@ -30,26 +30,28 @@ const RESTAURANT_ADDRESS =
   process.env.RESTAURANT_ADDRESS || '1 Example Street, Lagos, Nigeria';
 
 async function seedAdmin() {
-  const existing = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
+  const existing = await prisma.user.findFirst({ where: { role: 'admin' } });
   if (existing) {
     // eslint-disable-next-line no-console
     console.log(
-      `Admin already exists (${existing.email}, role=${existing.role}). ` +
-        'Reset the password manually if needed.',
+      `Admin already exists (${existing.email}, role=${existing.role}).`,
     );
     return existing;
   }
 
-  const generatedPassword = generateStrongPassword(18);
-  const passwordHash = await hashPassword(generatedPassword);
+  // Prefer explicit ADMIN_PASSWORD from env (matches the on-boot bootstrap).
+  // Only generate a random one as a last resort, and print it once.
+  const password = process.env.ADMIN_PASSWORD || generateStrongPassword(18);
+  const passwordHash = await hashPassword(password);
 
   const admin = await prisma.user.create({
     data: {
-      email: ADMIN_EMAIL,
+      email: ADMIN_EMAIL.toLowerCase(),
       passwordHash,
       role: 'admin',
-      fullName: 'Restaurant Admin',
-      mustChangePassword: true,
+      fullName: process.env.ADMIN_FULL_NAME || 'Restaurant Admin',
+      emailVerified: true,
+      isActive: true,
     },
   });
 
@@ -60,11 +62,9 @@ async function seedAdmin() {
   // eslint-disable-next-line no-console
   console.log(`  email:    ${admin.email}`);
   // eslint-disable-next-line no-console
-  console.log(`  password: ${generatedPassword}`);
+  console.log(`  password: ${password}`);
   // eslint-disable-next-line no-console
-  console.log('  (record this password securely, then delete this output from your shell scrollback)');
-  // eslint-disable-next-line no-console
-  console.log('  (must_change_password is true; the admin will be forced to set a new one on first login)');
+  console.log('  (record this securely if it was auto-generated; otherwise it matches ADMIN_PASSWORD in .env)');
   // eslint-disable-next-line no-console
   console.log('==============================');
   // eslint-disable-next-line no-console

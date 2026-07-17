@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const prisma = require('../prisma');
 const { HttpError } = require('../errors');
 const { requireAuth } = require('../middleware/auth');
+const { publishOrder } = require('../utils/realtime');
 
 const router = Router();
 
@@ -62,6 +63,7 @@ const placeInRestaurantSchema = z.object({
 });
 
 router.post('/in-restaurant', requireAuth, async (req, res, next) => {
+  let createdId = null;
   try {
     const body = placeInRestaurantSchema.parse(req.body);
 
@@ -189,6 +191,7 @@ router.post('/in-restaurant', requireAuth, async (req, res, next) => {
       return order;
     });
 
+    createdId = result.id;
     return res.status(201).json({ order: orderFromRow(result, result.items) });
   } catch (err) {
     if (err.code === 'P2002' && err.meta?.target?.includes('tracker_code')) {
@@ -196,6 +199,8 @@ router.post('/in-restaurant', requireAuth, async (req, res, next) => {
       return next(new HttpError(500, 'tracker_collision', 'Tracker code collision — please retry.'));
     }
     return next(err);
+  } finally {
+    if (createdId) publishOrder(createdId);
   }
 });
 

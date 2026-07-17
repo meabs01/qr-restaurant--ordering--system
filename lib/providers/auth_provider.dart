@@ -46,11 +46,36 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> initialize() async {
     _setStatus(AuthStatus.loading);
-    final me = await api.restoreSession();
-    if (me != null) {
-      _user = me;
-      _setStatus(AuthStatus.authenticated);
-    } else {
+    try {
+      // The Android Keystore (used by flutter_secure_storage under the hood)
+      // can stall on its first access on some devices — and a hang here would
+      // leave the splash screen forever, since the router keeps redirecting
+      // to /splash while status === loading. Hard-cap the read; treat any
+      // failure (timeout or exception) as "no saved session".
+      String? token;
+      try {
+        token = await storage
+            .readAccessToken()
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {
+        token = null;
+      }
+      if (token == null) {
+        _user = null;
+        _setStatus(AuthStatus.unauthenticated);
+        return;
+      }
+      final me = await api.restoreSession();
+      if (me != null) {
+        _user = me;
+        _setStatus(AuthStatus.authenticated);
+      } else {
+        _user = null;
+        _setStatus(AuthStatus.unauthenticated);
+      }
+    } catch (_) {
+      // Last-resort safety net: any unexpected failure still drops us on
+      // the login screen rather than freezing the splash.
       _user = null;
       _setStatus(AuthStatus.unauthenticated);
     }
@@ -178,6 +203,36 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     _pendingVerificationEmail = null;
     _setStatus(AuthStatus.unauthenticated);
+  }
+
+  /// Refreshes the locally-cached user from the backend (used after
+  /// availability / status changes by staff).
+  Future<void> refreshUser() async {
+    try {
+      final me = await api.restoreSession();
+      if (me != null) {
+        _user = me;
+        notifyListeners();
+      }
+    } catch (_) {
+      // best-effort; ignore
+    }
+  }
+
+  /// Update the signed-in user's profile (full name and/or phone). On
+  /// success the local user is replaced with the backend's response and
+  /// listeners are notified.
+  Future<void> updateProfile({String? fullName, String? phone}) async {
+    try {
+      final updated = await api.updateProfile(fullName: fullName, phone: phone);
+      _user = updated;
+      _errorMessage = null;
+      notifyListeners();
+    } on ApiFailure catch (err) {
+      _errorMessage = err.message;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   void clearError() {

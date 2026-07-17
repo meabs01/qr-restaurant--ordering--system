@@ -28,7 +28,7 @@ class HttpOrderRepository implements OrderRepository {
     final res = await _api.post('/api/orders/in-restaurant', body: {
       if (input.tableId != null) 'tableId': input.tableId,
       'waiterId': input.waiterId,
-      'notes': input.notes,
+      if (input.notes != null && input.notes!.isNotEmpty) 'notes': input.notes,
       'items': input.items
           .map((e) => {'menuItemId': e.item.id, 'quantity': e.quantity})
           .toList(),

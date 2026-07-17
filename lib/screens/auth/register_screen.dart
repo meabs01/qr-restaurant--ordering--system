@@ -4,11 +4,11 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../widgets/brand_logo.dart';
+import '../../widgets/password_strength_checklist.dart';
 import '../../widgets/primary_button.dart';
 
-/// Customer signup. Two-step (locked-in spec): we collect profile + password,
-/// send the email-verification code in the background, then route to
-/// /verify-email to ask the customer for the 6-digit code.
+/// Customer signup. Two-step (locked-in spec): collect profile + password,
+/// send the email-verification code, then route to /verify-email.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -22,6 +22,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _obscure = true;
+  String _pw = '';
 
   @override
   void dispose() {
@@ -31,6 +33,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _passwordController.dispose();
     super.dispose();
   }
+
+  // Realtime password criteria — evaluated on every keystroke.
+  bool get _has8 => _pw.length >= 8;
+  bool get _hasUpper => RegExp(r'[A-Z]').hasMatch(_pw);
+  bool get _hasLower => RegExp(r'[a-z]').hasMatch(_pw);
+  bool get _hasDigit => RegExp(r'[0-9]').hasMatch(_pw);
+  bool get _allMet => _has8 && _hasUpper && _hasLower && _hasDigit;
 
   @override
   Widget build(BuildContext context) {
@@ -45,17 +54,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const SizedBox(height: 24),
-              const Text(
-                'Create Account',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
+              const SizedBox(height: 16),
+              const Text('Create Account',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               const Text(
-                "We'll email you a verification code to confirm it's you.",
-                textAlign: TextAlign.center,
-              ),
+                  "We'll email you a verification code to confirm it's you.",
+                  textAlign: TextAlign.center),
               const SizedBox(height: 24),
               TextFormField(
                 controller: _fullNameController,
@@ -81,27 +87,35 @@ class _RegisterScreenState extends State<RegisterScreen> {
               TextFormField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone (optional)'),
+                decoration:
+                    const InputDecoration(labelText: 'Phone (optional)'),
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Password (8+ characters)',
+                obscureText: _obscure,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                        _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
                 ),
-                validator: (v) {
-                  if (v == null || v.isEmpty) return 'Required.';
-                  if (v.length < 8) return 'At least 8 characters.';
-                  return null;
-                },
+                onChanged: (v) => setState(() => _pw = v),
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Required.' : null,
+              ),
+              const SizedBox(height: 12),
+              PasswordStrengthChecklist(
+                checks: standardPasswordChecks(_pw),
               ),
               if (auth.errorMessage != null) ...[
                 const SizedBox(height: 16),
-                Text(
-                  auth.errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                Text(auth.errorMessage!,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error)),
               ],
               const SizedBox(height: 24),
               PrimaryButton(
@@ -122,6 +136,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_allMet) {
+      setState(() {});
+      return;
+    }
     try {
       await context.read<AuthProvider>().startSignup(
             email: _emailController.text.trim(),
@@ -133,8 +151,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           );
       if (!mounted) return;
       context.go('/verify-email');
-    } catch (_) {
-      // error message already shown by the provider
-    }
+    } catch (_) {}
   }
 }

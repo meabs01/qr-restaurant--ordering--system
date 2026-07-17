@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/app_colors.dart';
 import '../../services/api_client.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/melodian_toast.dart';
 
+/// Admin staff management — waiters + dispatchers, with create / toggle.
+/// Rendered as a body inside the AdminDashboard shell (no AppBar here; the
+/// Waiters/Dispatchers switch is an inline TabBar).
 class StaffManagementScreen extends StatefulWidget {
   const StaffManagementScreen({super.key});
   @override
@@ -19,7 +26,7 @@ class _StaffManagementScreenState extends State<StaffManagementScreen> {
   void initState() {
     super.initState();
     _api = context.read<ApiClient>();
-    _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
 
   Future<void> _refresh() async {
@@ -44,23 +51,75 @@ class _StaffManagementScreenState extends State<StaffManagementScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Staff'),
-          bottom: const TabBar(tabs: [
-            Tab(text: 'Waiters'),
-            Tab(text: 'Dispatchers'),
-          ]),
+        backgroundColor: const Color(0xFFF6F7F9),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Row(
+                children: [
+                  const Text('Staff',
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textDark)),
+                  const Spacer(),
+                  Text('${_users.length}',
+                      style: const TextStyle(color: AppColors.textLight)),
+                ],
+              ),
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade200,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const TabBar(
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerHeight: 0,
+                indicator: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.all(Radius.circular(10)),
+                ),
+                labelColor: AppColors.primary,
+                unselectedLabelColor: AppColors.textLight,
+                tabs: [
+                  Tab(text: 'Waiters'),
+                  Tab(text: 'Dispatchers'),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _isLoading && _users.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null && _users.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(_error!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.red)),
+                          ),
+                        )
+                      : TabBarView(
+                          children: [
+                            _StaffList(
+                                api: _api,
+                                role: 'waiter',
+                                users: waiters,
+                                onChanged: _refresh),
+                            _StaffList(
+                                api: _api,
+                                role: 'dispatcher',
+                                users: dispatchers,
+                                onChanged: _refresh),
+                          ],
+                        ),
+            ),
+          ],
         ),
-        body: _isLoading && _users.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? Center(child: Text(_error!))
-                : TabBarView(
-                    children: [
-                      _StaffList(api: _api, role: 'waiter', users: waiters, onChanged: _refresh),
-                      _StaffList(api: _api, role: 'dispatcher', users: dispatchers, onChanged: _refresh),
-                    ],
-                  ),
       ),
     );
   }
@@ -81,48 +140,102 @@ class _StaffList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF6F7F9),
       body: RefreshIndicator(
         onRefresh: onChanged,
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: users.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (_, i) {
-            final u = users[i];
-            return Card(
-              child: ListTile(
-                title: Text(u['fullName'] as String? ?? '—'),
-                subtitle: Text(
-                  '${u['email'] ?? '—'}'
-                  '${role == 'waiter' ? "  •  ${u['waiterStatus'] ?? 'offline'}" : ""}'
-                  '${role == 'dispatcher' ? "  •  ${u['availability'] ?? 'offline'}" : ""}',
-                ),
-                trailing: IconButton(
-                  icon: Icon(
-                    (u['isActive'] as bool? ?? true)
-                        ? Icons.toggle_on
-                        : Icons.toggle_off,
+        child: users.isEmpty
+            ? ListView(
+                children: [
+                  const SizedBox(height: 40),
+                  EmptyState(
+                    icon: role == 'waiter'
+                        ? Icons.room_service_outlined
+                        : Icons.delivery_dining_outlined,
+                    title: 'No ${role}s yet',
+                    subtitle: role == 'waiter'
+                        ? 'Add waiters customers can pick at checkout.'
+                        : 'Add dispatchers to enable delivery orders.',
                   ),
-                  onPressed: () async {
-                    await api.patch('/api/admin/users/${u['id']}/active',
-                        body: {'isActive': !(u['isActive'] as bool? ?? true)});
+                ],
+              )
+            : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                itemCount: users.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (_, i) {
+                  final u = users[i];
+                  final active = u['isActive'] as bool? ?? true;
+                  return Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    elevation: 0,
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                      leading: CircleAvatar(
+                        backgroundColor:
+                            AppColors.primary.withValues(alpha: 0.12),
+                        child: Icon(
+                          role == 'waiter'
+                              ? Icons.room_service
+                              : Icons.delivery_dining,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      title: Text(u['fullName'] as String? ?? '—'),
+                      subtitle: Text(
+                        '${u['email'] ?? '—'}'
+                        '${role == 'waiter' ? "  •  ${u['waiterStatus'] ?? 'offline'}" : ""}'
+                        '${role == 'dispatcher' ? "  •  ${u['availability'] ?? 'offline'}" : ""}',
+                      ),
+                      trailing: IconButton(
+                        icon: Icon(
+                          active ? Icons.toggle_on : Icons.toggle_off,
+                          color: active ? AppColors.primary : Colors.grey,
+                          size: 32,
+                        ),
+                        onPressed: () async {
+                  try {
+                    await api.patch(
+                        '/api/admin/users/${u['id']}/active',
+                        body: {'isActive': !active});
+                    if (!context.mounted) return;
                     await onChanged();
-                  },
-                ),
+                    if (!context.mounted) return;
+                    showMelodianToast(
+                      context,
+                      active ? 'Staff deactivated' : 'Staff activated',
+                      type: ToastType.success,
+                    );
+                  } catch (e) {
+                    if (context.mounted) {
+                      showMelodianToast(context, '$e', type: ToastType.error);
+                    }
+                  }
+                },
+                      ),
+                    ),
+                  );
+                },
               ),
-            );
-          },
-        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
         label: Text('Add $role'),
         onPressed: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
+          backgroundColor: Colors.white,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
           builder: (_) => Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-            child: _CreateStaffSheet(api: api, role: role, onCreated: onChanged),
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: _CreateStaffSheet(
+                api: api, role: role, onCreated: onChanged),
           ),
         ),
       ),
@@ -168,17 +281,36 @@ class _CreateStaffSheetState extends State<_CreateStaffSheet> {
   }
 
   Future<void> _save() async {
-    if (_fullName.text.trim().isEmpty) return;
+    final name = _fullName.text.trim();
+    if (name.isEmpty) {
+      showMelodianToast(context, 'Full name is required',
+          type: ToastType.warning);
+      return;
+    }
+    final email = _email.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      showMelodianToast(context, 'Enter a valid email for this staff member',
+          type: ToastType.warning);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final body = <String, dynamic>{
         'role': widget.role,
-        'fullName': _fullName.text.trim(),
-        if (_email.text.trim().isNotEmpty) 'email': _email.text.trim(),
+        'fullName': name,
+        'email': email,
         if (_phone.text.trim().isNotEmpty) 'phone': _phone.text.trim(),
       };
       if (widget.role == 'dispatcher') {
-        body['vehicleType'] = _vehicle.text.trim();
+        final vehicle = _vehicle.text.trim().toLowerCase();
+        if (!['bicycle', 'motorcycle', 'car'].contains(vehicle)) {
+          showMelodianToast(context,
+              'Vehicle must be bicycle, motorcycle, or car',
+              type: ToastType.warning);
+          if (mounted) setState(() => _saving = false);
+          return;
+        }
+        body['vehicleType'] = vehicle;
         body['baseRate'] = double.tryParse(_baseRate.text.trim()) ?? 0;
         body['perKmRate'] = double.tryParse(_perKmRate.text.trim()) ?? 0;
         body['avgDeliveryMinutes'] = int.tryParse(_avgMins.text.trim()) ?? 30;
@@ -186,71 +318,139 @@ class _CreateStaffSheetState extends State<_CreateStaffSheet> {
       final res = await widget.api.post('/api/admin/users', body: body);
       setState(() => _initialPassword = res['initialPassword'] as String?);
       await widget.onCreated();
+      if (!mounted) return;
+      showMelodianToast(context, '${widget.role} account created',
+          type: ToastType.success);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        showMelodianToast(context, '$e', type: ToastType.error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  Future<void> _copyPassword() async {
+    final pw = _initialPassword;
+    if (pw == null) return;
+    await Clipboard.setData(ClipboardData(text: pw));
+    if (!mounted) return;
+    showMelodianToast(context, 'Password copied to clipboard',
+        type: ToastType.success);
+  }
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
           if (_initialPassword != null) ...[
             const Icon(Icons.check_circle, color: Colors.green, size: 48),
             const SizedBox(height: 8),
-            const Text('Staff account created', textAlign: TextAlign.center, style: TextStyle(fontSize: 18)),
+            const Text('Staff account created',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 18)),
             const SizedBox(height: 12),
-            const Text('Share this initial password securely. It will not be shown again.'),
+            const Text(
+                'Share this initial password securely. It will not be shown again.',
+                textAlign: TextAlign.center),
             const SizedBox(height: 8),
-            SelectableText(_initialPassword!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(_initialPassword!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _copyPassword,
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('Copy'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
           ] else ...[
             Text('Add ${widget.role}',
-                style: Theme.of(context).textTheme.titleLarge),
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
-            TextField(controller: _fullName, decoration: const InputDecoration(labelText: 'Full name')),
+            TextField(
+                controller: _fullName,
+                decoration: const InputDecoration(labelText: 'Full name')),
             const SizedBox(height: 8),
-            TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email (optional)')),
+            TextField(
+                controller: _email,
+                decoration:
+                    const InputDecoration(labelText: 'Email (optional)')),
             const SizedBox(height: 8),
-            TextField(controller: _phone, decoration: const InputDecoration(labelText: 'Phone')),
+            TextField(
+                controller: _phone,
+                decoration: const InputDecoration(labelText: 'Phone')),
             if (widget.role == 'dispatcher') ...[
               const SizedBox(height: 8),
               TextField(
                 controller: _vehicle,
-                decoration: const InputDecoration(labelText: 'Vehicle (bicycle|motorcycle|car)'),
+                decoration: const InputDecoration(
+                    labelText: 'Vehicle (bicycle|motorcycle|car)'),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _baseRate,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Base rate (₦)'),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _perKmRate,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Per-km rate (₦)'),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration:
+                    const InputDecoration(labelText: 'Per-km rate (₦)'),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _avgMins,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Avg delivery minutes'),
+                decoration: const InputDecoration(
+                    labelText: 'Avg delivery minutes'),
               ),
             ],
             const SizedBox(height: 16),
             FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(vertical: 14)),
               onPressed: _saving ? null : _save,
               child: Text(_saving ? 'Saving…' : 'Create'),
             ),

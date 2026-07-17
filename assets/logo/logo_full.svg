@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 140" width="480" height="140" role="img" aria-label="Melodian — restaurant ordering">
+  <defs>
+    <!-- Brand orange gradient: a subtle warm-to-deep -->
+    <linearGradient id="brandOrange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF8533"/>
+      <stop offset="55%" stop-color="#FF6600"/>
+      <stop offset="100%" stop-color="#E54E00"/>
+    </linearGradient>
+    <!-- Charcoal for ink details -->
+    <linearGradient id="brandInk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#333333"/>
+      <stop offset="100%" stop-color="#1A1A1A"/>
+    </linearGradient>
+    <!-- Soft drop shadow for the mark -->
+    <filter id="markShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1.4"/>
+      <feOffset dx="0" dy="2" result="off"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- ============================================================ -->
+  <!-- MARK: "M" composed of two musical eighth-note beams.          -->
+  <!-- Two note heads (filled circles) form the M's bottom feet;     -->
+  <!-- two curved beams form the M's strokes; a connecting bridge    -->
+  <!-- at the top evokes both the M-shape and a melody bar.          -->
+  <!-- ============================================================ -->
+  <g transform="translate(20,18)" filter="url(#markShadow)">
+    <!-- Left "leg" of the M: a note head (circle) + a tall stem + a beam flag -->
+    <!-- Note head: bottom-left -->
+    <ellipse cx="14" cy="92" rx="16" ry="11" transform="rotate(-18 14 92)" fill="url(#brandInk)"/>
+    <!-- Stem rising up from the note head -->
+    <path d="M28 90 Q30 50 32 14 L42 14 Q40 50 38 92 Z" fill="url(#brandOrange)"/>
+    <!-- Beam flag at top of stem (curving outward) -->
+    <path d="M32 14 Q56 8 78 18 L78 30 Q56 22 42 28 Z" fill="url(#brandOrange)"/>
+
+    <!-- Right "leg" of the M: mirrored -->
+    <ellipse cx="102" cy="92" rx="16" ry="11" transform="rotate(18 102 92)" fill="url(#brandInk)"/>
+    <path d="M88 90 Q86 50 84 14 L74 14 Q76 50 78 92 Z" fill="url(#brandOrange)"/>
+    <path d="M84 14 Q60 8 38 18 L38 30 Q60 22 74 28 Z" fill="url(#brandOrange)" opacity="0.55"/>
+
+    <!-- Center bridge: a small eighth-note flag pair to suggest a melody -->
+    <circle cx="58" cy="78" r="5" fill="url(#brandInk)"/>
+    <path d="M62 78 L62 50 Q72 46 80 52 L80 58 Q72 54 66 56 L66 78 Z" fill="url(#brandOrange)"/>
+    <circle cx="58" cy="78" r="5" fill="none" stroke="url(#brandOrange)" stroke-width="1.5"/>
+  </g>
+
+  <!-- ============================================================ -->
+  <!-- WORDMARK: italic, bold, modern sans. "MELODIAN".              -->
+  <!-- The leading "M" picks up the brand orange to echo the mark.   -->
+  <!-- ============================================================ -->
+  <g transform="translate(160,30)" font-family="'Helvetica Neue','Arial Black','Segoe UI',sans-serif" font-weight="900" font-style="italic" font-size="56" letter-spacing="2">
+    <!-- Subtle text shadow -->
+    <text x="2" y="62" fill="#1A1A1A" opacity="0.10">MELODIAN</text>
+    <!-- Lead "M" in brand orange -->
+    <text x="0" y="60" fill="url(#brandOrange)">M</text>
+    <!-- Rest in charcoal -->
+    <text x="38" y="60" fill="url(#brandInk)">ELODIAN</text>
+  </g>
+
+  <!-- Tagline -->
+  <g transform="translate(160,108)" font-family="'Helvetica Neue','Segoe UI',sans-serif" font-weight="600" font-size="13" letter-spacing="6">
+    <text x="0" y="0" fill="#777777">SCAN  ·  ORDER  ·  SAVOR</text>
+  </g>
+</svg>

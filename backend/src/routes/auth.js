@@ -99,6 +99,15 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+const updateProfileSchema = z
+  .object({
+    fullName: z.string().min(1).max(120).optional(),
+    phone: z.string().min(7).max(20).optional(),
+  })
+  .refine((v) => v.fullName !== undefined || v.phone !== undefined, {
+    message: 'Provide at least one field to update.',
+  });
+
 // ---- Routes ------------------------------------------------------------------
 
 // Customer self-signup. Two-step: register creates an unverified user, then
@@ -285,6 +294,72 @@ router.post('/change-password', requireAuth, async (req, res, next) => {
   }
 });
 
+// ---- Forgot password (OTP reset) --------------------------------------------
+// Reuses the email_verification_hash/expiry columns as the OTP store: the
+// "request" step issues a code, the "reset" step verifies it and sets the new
+// password. SMTP runs in mock mode (devCode returned) so the flow works
+// without a mail server.
+const forgotSchema = z.object({ email: z.string().email() });
+
+const resetSchema = z.object({
+  email: z.string().email(),
+  code: z.string().length(6),
+  newPassword: z.string().min(8).max(128),
+});
+
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const { email } = forgotSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    // Always return the same shape to avoid account enumeration.
+    if (!user) {
+      return res.json({ message: 'reset_code_sent_if_account_exists' });
+    }
+    const code = generateVerificationCode();
+    const codeHash = await bcrypt.hash(code, 10);
+    const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerificationHash: codeHash, emailVerificationExpiry: expiresAt },
+    });
+    try {
+      await sendEmail({ to: user.email, ...verificationCodeEmail({ code, fullName: user.fullName }) });
+    } catch (e) {
+      console.error('[forgot-password] send failed:', e); // eslint-disable-line no-console
+    }
+    return res.json({
+      message: 'reset_code_sent_if_account_exists',
+      devCode: config.smtp.url ? undefined : code,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const body = resetSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
+    if (!user) throw new HttpError(404, 'user_not_found', 'No such account.');
+    if (!user.emailVerificationHash || !user.emailVerificationExpiry) {
+      throw new HttpError(400, 'no_code', 'No reset code on file. Request a new one.');
+    }
+    if (user.emailVerificationExpiry < new Date()) {
+      throw new HttpError(410, 'code_expired', 'Reset code expired. Request a new one.');
+    }
+    const ok = await bcrypt.compare(body.code, user.emailVerificationHash);
+    if (!ok) throw new HttpError(401, 'invalid_code', 'That code is incorrect.');
+    const passwordHash = await hashPassword(body.newPassword);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, emailVerificationHash: null, emailVerificationExpiry: null },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.post('/logout', requireAuth, async (req, res, next) => {
   try {
     await prisma.refreshToken.updateMany({
@@ -302,6 +377,30 @@ router.get('/me', requireAuth, async (req, res, next) => {
     const user = await prisma.user.findUnique({ where: { id: req.auth.sub } });
     if (!user) throw new HttpError(404, 'user_not_found', 'User no longer exists.');
     return res.json({ user: publicUser(user) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Update the signed-in user's profile (full name + phone). Email is not
+// editable here — changing it would require re-verification, which is out
+// of scope for this endpoint.
+router.patch('/me', requireAuth, async (req, res, next) => {
+  try {
+    const body = updateProfileSchema.parse(req.body);
+    const existing = await prisma.user.findUnique({ where: { id: req.auth.sub } });
+    if (!existing) throw new HttpError(404, 'user_not_found', 'User no longer exists.');
+    if (body.phone != null) {
+      const taken = await prisma.user.findFirst({
+        where: { phone: body.phone, NOT: { id: req.auth.sub } },
+      });
+      if (taken) throw new HttpError(409, 'phone_taken', 'That phone number is already in use.');
+    }
+    const data = {};
+    if (body.fullName !== undefined) data.fullName = body.fullName;
+    if (body.phone !== undefined) data.phone = body.phone;
+    const updated = await prisma.user.update({ where: { id: req.auth.sub }, data });
+    return res.json({ user: publicUser(updated) });
   } catch (err) {
     return next(err);
   }

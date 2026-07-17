@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Melodian uses the camera to scan table QR codes and payment receipts.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Melodian uses Face ID to unlock the app and protect your orders.</string>
 </dict>
 </plist>

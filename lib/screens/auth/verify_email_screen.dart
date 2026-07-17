@@ -40,6 +40,29 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   String get _code => _controllers.map((c) => c.text).join();
 
   @override
+  void initState() {
+    super.initState();
+    // Auto-paste: if the user just copied the code (email app / SMS), fill it
+    // in and submit automatically.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryAutoPaste());
+  }
+
+  Future<void> _tryAutoPaste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    final digits = RegExp(r'^\d{6}$').hasMatch(text) ? text : null;
+    // Also tolerate "Your code is 123456" style clips by extracting digits.
+    final extracted = digits ?? RegExp(r'(\d{6})').firstMatch(text)?.group(1);
+    if (extracted == null || extracted.length != 6) return;
+    for (var i = 0; i < 6; i++) {
+      _controllers[i].text = extracted[i];
+    }
+    if (!mounted) return;
+    setState(() {});
+    await _submit();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final email = auth.pendingVerificationEmail ?? '';
