@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 
 import 'config/api_config.dart';
@@ -27,11 +28,19 @@ import 'services/auth_api.dart';
 import 'services/secure_token_storage_service.dart';
 import 'widgets/app_lock_root.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Load .env before any ApiConfig.* read so baseUrl is available during the
+  // widget tree build. Missing/invalid file is tolerated: ApiConfig falls back
+  // to --dart-define and (if neither is set) throws a clear error below.
+  try {
+    await dotenv.load(fileName: 'assets/.env');
+  } catch (_) {
+    // .env not bundled or unreadable — only fatal if no override either.
+  }
   if (!ApiConfig.isConfigured) {
     throw StateError(
-      'API_BASE_URL is not set. Run with '
+      'API_BASE_URL is not set. Add it to assets/.env or pass '
       '--dart-define=API_BASE_URL=https://your-backend.onrender.com',
     );
   }
