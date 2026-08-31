@@ -9,6 +9,7 @@ abstract class OrderLookupRepository {
   Future<Order> getById(String orderId);
   Future<Order> trackByCode(String code);
   Future<void> cancel(String orderId);
+  Future<bool> emailReceipt(String orderId, [String? email]);
 }
 
 class HttpOrderLookupRepository implements OrderLookupRepository {
@@ -50,5 +51,14 @@ class HttpOrderLookupRepository implements OrderLookupRepository {
   @override
   Future<void> cancel(String orderId) async {
     await _api.post('/api/orders/$orderId/cancel');
+  }
+
+  @override
+  Future<bool> emailReceipt(String orderId, [String? email]) async {
+    final res = await _api.post(
+      '/api/orders/$orderId/email-receipt',
+      body: email != null ? {'email': email} : {},
+    );
+    return res['ok'] as bool? ?? false;
   }
 }

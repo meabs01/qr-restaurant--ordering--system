@@ -75,6 +75,50 @@ router.post('/admin/:id/regenerate-qr', requireAuth, requireRole('admin'), async
   }
 });
 
+// Admin: email table QR code card to specified email address or current admin.
+const emailTableQrSchema = z.object({
+  email: z.string().email().optional(),
+});
+
+router.post('/admin/:id/email-qr', requireAuth, requireRole('admin'), async (req, res, next) => {
+  try {
+    const body = emailTableQrSchema.parse(req.body || {});
+    const table = await prisma.restaurantTable.findUnique({
+      where: { id: req.params.id },
+      include: { restaurant: true },
+    });
+    if (!table) throw new HttpError(404, 'not_found', 'No such table.');
+
+    const adminUser = await prisma.user.findUnique({ where: { id: req.auth.sub } });
+    const targetEmail = body.email || adminUser?.email || req.auth.email;
+
+    if (!targetEmail) {
+      throw new HttpError(400, 'missing_email', 'No target email address provided.');
+    }
+
+    const { tableQrEmail, sendEmail } = require('../services/email');
+    const emailContent = await tableQrEmail({
+      table,
+      restaurant: table.restaurant,
+      recipientEmail: targetEmail,
+    });
+
+    const result = await sendEmail({
+      to: targetEmail,
+      ...emailContent,
+    });
+
+    return res.json({
+      ok: true,
+      delivered: result.delivered,
+      recipient: targetEmail,
+      messageId: result.messageId,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // Admin: deactivate a table (soft delete — keeps order history intact).
 router.patch('/admin/:id/active', requireAuth, requireRole('admin'), async (req, res, next) => {
   try {

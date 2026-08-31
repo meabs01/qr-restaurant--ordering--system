@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:http/http.dart' as http;
 
@@ -49,42 +50,78 @@ class ApiClient {
 
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     final token = await tokenProvider();
-    final res = await _client
+    return _run(() => _client
         .get(_uri(path, query), headers: _headers(token))
-        .timeout(_timeout);
-    return _decode(res);
+        .timeout(_timeout));
   }
 
   Future<dynamic> post(String path, {Object? body}) async {
     final token = await tokenProvider();
-    final res = await _client
+    return _run(() => _client
         .post(
           _uri(path),
           headers: _headers(token, jsonBody: true),
           body: body == null ? null : jsonEncode(body),
         )
-        .timeout(_timeout);
-    return _decode(res);
+        .timeout(_timeout));
   }
 
   Future<dynamic> patch(String path, {Object? body}) async {
     final token = await tokenProvider();
-    final res = await _client
+    return _run(() => _client
         .patch(
           _uri(path),
           headers: _headers(token, jsonBody: true),
           body: body == null ? null : jsonEncode(body),
         )
-        .timeout(_timeout);
-    return _decode(res);
+        .timeout(_timeout));
   }
 
   Future<dynamic> delete(String path) async {
     final token = await tokenProvider();
-    final res = await _client
+    return _run(() => _client
         .delete(_uri(path), headers: _headers(token))
-        .timeout(_timeout);
-    return _decode(res);
+        .timeout(_timeout));
+  }
+
+  /// Runs an HTTP call and converts ANY transport-layer failure (timeout,
+  /// dropped connection, unreachable host, etc.) into a typed [ApiFailure].
+  ///
+  /// This is the single point that keeps the UI from freezing: without it, a
+  /// sleeping Render instance or a dead network throws a raw
+  /// `TimeoutException`/`SocketException` that callers only partially catch,
+  /// leaving `AuthStatus.loading` stuck forever.
+  Future<dynamic> _run(Future<http.Response> Function() request) async {
+    try {
+      final res = await request();
+      return _decode(res);
+    } on ApiFailure {
+      rethrow; // already normalised (non-2xx response)
+    } on TimeoutException {
+      throw const ApiFailure(
+        status: 0,
+        code: 'timeout',
+        message:
+            'The server took too long to respond. It may be starting up — '
+            'please try again in a moment.',
+      );
+    } on SocketException catch (e) {
+      throw ApiFailure(
+        status: 0,
+        code: 'no_connection',
+        message:
+            'Could not reach the server. Check your internet connection and '
+            'try again. (${e.message})',
+      );
+    } on http.ClientException catch (e) {
+      throw ApiFailure(
+        status: 0,
+        code: 'network_error',
+        message:
+            'Network error: ${e.message}. Please check your connection and '
+            'try again.',
+      );
+    }
   }
 
   dynamic _decode(http.Response res) {

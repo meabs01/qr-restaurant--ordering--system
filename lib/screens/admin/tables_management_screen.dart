@@ -239,23 +239,50 @@ class _TableCard extends StatelessWidget {
                   fontSize: 11, fontFamily: 'monospace', color: Colors.black54),
             ),
             const SizedBox(height: 4),
-            TextButton.icon(
-              onPressed: () async {
-                try {
-                  await repo.regenerateQr(table.id);
-                  await onChanged();
-                  if (context.mounted) {
-                    showMelodianToast(context, 'QR regenerated',
-                        type: ToastType.success);
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    showMelodianToast(context, '$e', type: ToastType.error);
-                  }
-                }
-              },
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Regenerate QR'),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    try {
+                      await repo.regenerateQr(table.id);
+                      await onChanged();
+                      if (context.mounted) {
+                        showMelodianToast(context, 'QR regenerated',
+                            type: ToastType.success);
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        showMelodianToast(context, '$e', type: ToastType.error);
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Regenerate'),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: () async {
+                    try {
+                      final ok = await repo.emailQr(table.id);
+                      if (context.mounted) {
+                        showMelodianToast(
+                          context,
+                          ok ? 'Table QR Card emailed!' : 'Email request queued',
+                          type: ToastType.success,
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        showMelodianToast(context, 'Failed to email QR: $e',
+                            type: ToastType.error);
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.email_outlined, size: 18),
+                  label: const Text('Email QR Card'),
+                ),
+              ],
             ),
           ],
         ),

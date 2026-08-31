@@ -104,6 +104,15 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = err.message;
       _setStatus(AuthStatus.unauthenticated);
       rethrow;
+    } catch (err) {
+      // Safety net: any unexpected error must still clear the loading state,
+      // otherwise the signup button spins forever. ApiClient already
+      // normalises network failures to ApiFailure, so this only fires on
+      // truly unexpected problems.
+      _errorMessage = 'Something went wrong while creating your account. '
+          'Please try again.';
+      _setStatus(AuthStatus.unauthenticated);
+      rethrow;
     }
   }
 
@@ -127,6 +136,12 @@ class AuthProvider extends ChangeNotifier {
       _setStatus(AuthStatus.authenticated);
     } on ApiFailure catch (err) {
       _errorMessage = err.message;
+      _setStatus(AuthStatus.awaitingVerification);
+      rethrow;
+    } catch (err) {
+      // Safety net: never leave the UI stuck in loading.
+      _errorMessage =
+          'Something went wrong while verifying your email. Please try again.';
       _setStatus(AuthStatus.awaitingVerification);
       rethrow;
     }
@@ -190,6 +205,13 @@ class AuthProvider extends ChangeNotifier {
     } on AuthFailure catch (err) {
       _user = null;
       _errorMessage = err.message;
+      _setStatus(AuthStatus.unauthenticated);
+      rethrow;
+    } catch (err) {
+      // Safety net: never leave the UI stuck in loading.
+      _user = null;
+      _errorMessage =
+          'Something went wrong while signing in. Please try again.';
       _setStatus(AuthStatus.unauthenticated);
       rethrow;
     }

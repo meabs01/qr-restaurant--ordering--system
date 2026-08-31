@@ -140,4 +140,52 @@ router.post('/:id/cancel', requireAuth, async (req, res, next) => {
   }
 });
 
+// Customer or Admin: email receipt with scannable QR code
+const emailReceiptSchema = require('zod').z.object({
+  email: require('zod').z.string().email().optional(),
+});
+
+router.post('/:id/email-receipt', requireAuth, async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    const body = emailReceiptSchema.parse(req.body || {});
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: { items: true, table: true, customer: true, restaurant: true },
+    });
+    if (!order) throw new HttpError(404, 'order_not_found', 'No such order.');
+
+    // Only customer who owns the order or admin can request receipt email
+    if (req.auth.role === 'customer' && order.customerId !== req.auth.sub) {
+      throw new HttpError(403, 'not_your_order', 'Not your order.');
+    }
+
+    const targetEmail = body.email || order.customer?.email || req.auth.email;
+    if (!targetEmail) {
+      throw new HttpError(400, 'missing_email', 'No recipient email address available.');
+    }
+
+    const { orderReceiptQrEmail, sendEmail } = require('../services/email');
+    const emailData = await orderReceiptQrEmail({
+      order,
+      customerName: order.customer?.fullName,
+      restaurantName: order.restaurant?.name || 'Melodian Restaurant',
+    });
+
+    const result = await sendEmail({
+      to: targetEmail,
+      ...emailData,
+    });
+
+    return res.json({
+      ok: true,
+      delivered: result.delivered,
+      recipient: targetEmail,
+      messageId: result.messageId,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 module.exports = router;

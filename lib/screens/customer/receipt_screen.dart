@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/order.dart';
 import '../../providers/restaurant_provider.dart';
+import '../../repositories/http_order_lookup_repository.dart';
 import '../../services/receipt_pdf.dart';
 import '../../widgets/brand_logo.dart';
 
@@ -25,6 +26,7 @@ class ReceiptScreen extends StatefulWidget {
 
 class _ReceiptScreenState extends State<ReceiptScreen> {
   bool _building = false;
+  bool _emailing = false;
   String? _error;
 
   String get _restaurantName =>
@@ -64,6 +66,29 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         final bytes = await file.readAsBytes();
         await Printing.layoutPdf(onLayout: (_) async => bytes);
       });
+
+  Future<void> _emailReceipt() async {
+    setState(() {
+      _emailing = true;
+      _error = null;
+    });
+    try {
+      final repo = context.read<HttpOrderLookupRepository>();
+      final ok = await repo.emailReceipt(widget.order.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(ok ? 'Receipt with QR code emailed successfully!' : 'Receipt email queued.'),
+            backgroundColor: AppColors.primary,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Failed to email receipt: $e');
+    } finally {
+      if (mounted) setState(() => _emailing = false);
+    }
+  }
 
   Future<void> _copy(String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
@@ -185,6 +210,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           Row(
             children: [
               Expanded(
+                flex: 3,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primary,
@@ -197,14 +223,26 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   label: Text(_building ? 'Working…' : 'Download'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
+                flex: 3,
                 child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                  onPressed: token == null || _building ? null : _print,
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Print'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: token == null || _emailing ? null : _emailReceipt,
+                  icon: _emailing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.email_outlined),
+                  label: Text(_emailing ? 'Sending…' : 'Email QR'),
                 ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: 'Print',
+                padding: const EdgeInsets.all(12),
+                onPressed: token == null || _building ? null : _print,
+                icon: const Icon(Icons.print_outlined),
               ),
             ],
           ),

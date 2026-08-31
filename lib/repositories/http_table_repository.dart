@@ -7,6 +7,7 @@ abstract class TableRepository {
   Future<RestaurantTable> createForAdmin(String label);
   Future<RestaurantTable> regenerateQr(String id);
   Future<RestaurantTable> setActive(String id, bool isActive);
+  Future<bool> emailQr(String id, [String? email]);
 }
 
 class HttpTableRepository implements TableRepository {
@@ -81,5 +82,14 @@ class HttpTableRepository implements TableRepository {
       qrToken: t['qrToken'] as String,
       isActive: t['isActive'] as bool? ?? true,
     );
+  }
+
+  @override
+  Future<bool> emailQr(String id, [String? email]) async {
+    final res = await _api.post(
+      '/api/tables/admin/$id/email-qr',
+      body: email != null ? {'email': email} : {},
+    );
+    return res['ok'] as bool? ?? false;
   }
 }

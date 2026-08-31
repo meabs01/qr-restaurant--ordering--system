@@ -134,6 +134,31 @@ router.post('/verify', requireAuth, async (req, res, next) => {
       return { order: o, paymentQrToken: qr.token };
     });
 
+    // Best-effort background receipt email dispatch with embedded QR code.
+    (async () => {
+      try {
+        const fullOrder = await prisma.order.findUnique({
+          where: { id: order.id },
+          include: { items: true, table: true, customer: true, restaurant: true },
+        });
+        if (fullOrder && fullOrder.customer?.email) {
+          const { orderReceiptQrEmail, sendEmail } = require('../services/email');
+          const emailData = await orderReceiptQrEmail({
+            order: fullOrder,
+            customerName: fullOrder.customer.fullName,
+            restaurantName: fullOrder.restaurant?.name || 'Melodian Restaurant',
+          });
+          await sendEmail({
+            to: fullOrder.customer.email,
+            ...emailData,
+          });
+        }
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error('[payment-verify] background receipt email failed:', err);
+      }
+    })();
+
     return res.json(updated);
   } catch (err) {
     return next(err);
