@@ -137,6 +137,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (!_allMet) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please ensure your password meets all 4 requirements.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
       setState(() {});
       return;
     }

@@ -77,9 +77,9 @@ function publicUser(user) {
 
 const registerSchema = z.object({
   email: z.string().email().max(254),
-  password: z.string().min(8).max(128),
-  fullName: z.string().min(1).max(120),
-  phone: z.string().min(7).max(20).optional(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  fullName: z.string().min(1, 'Full name is required').max(120),
+  phone: z.string().max(25).optional().nullable().or(z.literal('')),
 });
 
 const verifyEmailSchema = z.object({
@@ -129,11 +129,13 @@ router.post('/register', async (req, res, next) => {
       const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
       const passwordHash = await hashPassword(body.password);
 
+      const cleanPhone = body.phone && body.phone.trim().length > 0 ? body.phone.trim() : null;
+
       await prisma.user.update({
         where: { id: existing.id },
         data: {
-          fullName: body.fullName,
-          phone: body.phone,
+          fullName: body.fullName.trim(),
+          phone: cleanPhone,
           passwordHash,
           emailVerificationHash: codeHash,
           emailVerificationExpiry: expiresAt,
@@ -158,6 +160,7 @@ router.post('/register', async (req, res, next) => {
       });
     }
 
+    const cleanPhone = body.phone && body.phone.trim().length > 0 ? body.phone.trim() : null;
     const code = generateVerificationCode();
     const codeHash = await bcrypt.hash(code, 10);
     const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
@@ -168,8 +171,8 @@ router.post('/register', async (req, res, next) => {
         email,
         passwordHash,
         role: 'customer',
-        fullName: body.fullName,
-        phone: body.phone,
+        fullName: body.fullName.trim(),
+        phone: cleanPhone,
         emailVerified: false,
         emailVerificationHash: codeHash,
         emailVerificationExpiry: expiresAt,
