@@ -117,9 +117,47 @@ router.post('/register', async (req, res, next) => {
     const body = registerSchema.parse(req.body);
     const email = body.email.toLowerCase();
     const existing = await prisma.user.findUnique({ where: { email } });
+
     if (existing) {
-      throw new HttpError(409, 'email_taken', 'An account with that email already exists.');
+      if (existing.emailVerified) {
+        throw new HttpError(409, 'email_taken', 'An account with that email already exists. Please log in.');
+      }
+      // If the user registered previously but has not verified their email yet,
+      // update their password and issue a fresh verification OTP code.
+      const code = generateVerificationCode();
+      const codeHash = await bcrypt.hash(code, 10);
+      const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
+      const passwordHash = await hashPassword(body.password);
+
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          fullName: body.fullName,
+          phone: body.phone,
+          passwordHash,
+          emailVerificationHash: codeHash,
+          emailVerificationExpiry: expiresAt,
+        },
+      });
+
+      try {
+        await sendEmail({
+          to: email,
+          ...verificationCodeEmail({ code, fullName: body.fullName }),
+        });
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('[register-retry] failed to send verification email:', e);
+      }
+
+      return res.status(200).json({
+        message: 'verification_required',
+        email,
+        expiresAt: expiresAt.toISOString(),
+        devCode: config.smtp.url ? undefined : code,
+      });
     }
+
     const code = generateVerificationCode();
     const codeHash = await bcrypt.hash(code, 10);
     const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
@@ -139,7 +177,7 @@ router.post('/register', async (req, res, next) => {
       },
     });
 
-    // Best-effort send — never fail the request because of SMTP problems.
+    // Send OTP email
     try {
       await sendEmail({
         to: email,
@@ -154,8 +192,6 @@ router.post('/register', async (req, res, next) => {
       message: 'verification_required',
       email,
       expiresAt: expiresAt.toISOString(),
-      // Dev convenience: when SMTP isn't configured we still return the code so
-      // the app can be developed/tested without a mail server. Logged server-side too.
       devCode: config.smtp.url ? undefined : code,
     });
   } catch (err) {
