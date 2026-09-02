@@ -9,24 +9,12 @@ const multer = require('multer');
 const prisma = require('../prisma');
 const { HttpError } = require('../errors');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const { uploadFoodImage } = require('../services/supabaseStorage');
 
 const router = Router();
 
-// Image uploads land in backend/uploads/, served statically from /uploads.
-// Filenames are timestamp + random suffix to avoid collisions; the stored
-// `imageUrl` is the relative path so it resolves on any host (dev or Render).
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-      const safe = `menu-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-      cb(null, safe);
-    },
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
   fileFilter: (_req, file, cb) => {
     // Accept by content-type OR by file extension. Some Android image pickers
@@ -117,19 +105,24 @@ const menuItemSchema = z.object({
   lowStockThreshold: z.number().int().nonnegative().optional(),
 });
 
-// Admin: upload a food image. Returns the relative URL to store on the item.
-// The image is optional end-to-end — items without one render a placeholder.
+// Admin: upload a food image. Returns the public Supabase URL (or relative URL fallback)
+// to store on the item. The image is optional end-to-end — items without one render a placeholder.
 router.post(
   '/admin/upload-image',
   requireAuth,
   requireRole('admin'),
   upload.single('image'),
-  (req, res, next) => {
+  async (req, res, next) => {
     try {
       if (!req.file) {
         throw new HttpError(400, 'no_image', 'Attach an image file.');
       }
-      return res.json({ imageUrl: `/uploads/${req.file.filename}` });
+      const imageUrl = await uploadFoodImage({
+        buffer: req.file.buffer,
+        originalname: req.file.originalname,
+        mimetype: req.file.mimetype,
+      });
+      return res.json({ imageUrl });
     } catch (err) {
       return next(err);
     }

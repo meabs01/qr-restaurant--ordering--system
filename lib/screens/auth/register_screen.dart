@@ -60,7 +60,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               const Text(
-                  "We'll email you a verification code to confirm it's you.",
+                  "Create your account to start ordering delicious meals.",
                   textAlign: TextAlign.center),
               const SizedBox(height: 24),
               TextFormField(
@@ -119,7 +119,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ],
               const SizedBox(height: 24),
               PrimaryButton(
-                text: isLoading ? 'Sending code…' : 'Create account',
+                text: isLoading ? 'Creating account…' : 'Create account',
                 onPressed: isLoading ? null : _submit,
               ),
               const SizedBox(height: 16),
@@ -155,8 +155,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ? null
                 : _phoneController.text.trim(),
           );
-      if (!mounted) return;
-      context.go('/verify-email');
     } catch (_) {}
   }
 }

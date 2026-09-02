@@ -55,4 +55,10 @@ module.exports = {
   cors: {
     origins: optional('CORS_ORIGINS', '*').split(',').map((s) => s.trim()),
   },
+
+  supabase: {
+    url: optional('SUPABASE_URL', 'https://kkjoidvgcivkgrblcbdv.supabase.co'),
+    key: optional('SUPABASE_SERVICE_ROLE_KEY', optional('SUPABASE_KEY', optional('SUPABASE_ANON_KEY', ''))),
+    bucket: optional('SUPABASE_STORAGE_BUCKET', 'menu-images'),
+  },
 };

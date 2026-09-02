@@ -110,8 +110,8 @@ const updateProfileSchema = z
 
 // ---- Routes ------------------------------------------------------------------
 
-// Customer self-signup. Two-step: register creates an unverified user, then
-// /verify-email with the 6-digit code marks them verified and returns tokens.
+// Customer self-signup. Creates a verified user immediately (no OTP required),
+// signs session tokens, and returns user profile and credentials.
 router.post('/register', async (req, res, next) => {
   try {
     const body = registerSchema.parse(req.body);
@@ -119,52 +119,10 @@ router.post('/register', async (req, res, next) => {
     const existing = await prisma.user.findUnique({ where: { email } });
 
     if (existing) {
-      if (existing.emailVerified) {
-        throw new HttpError(409, 'email_taken', 'An account with that email already exists. Please log in.');
-      }
-      // If the user registered previously but has not verified their email yet,
-      // update their password and issue a fresh verification OTP code.
-      const code = generateVerificationCode();
-      const codeHash = await bcrypt.hash(code, 10);
-      const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
-      const passwordHash = await hashPassword(body.password);
-
-      const cleanPhone = body.phone && body.phone.trim().length > 0 ? body.phone.trim() : null;
-
-      await prisma.user.update({
-        where: { id: existing.id },
-        data: {
-          fullName: body.fullName.trim(),
-          phone: cleanPhone,
-          passwordHash,
-          emailVerificationHash: codeHash,
-          emailVerificationExpiry: expiresAt,
-        },
-      });
-
-      try {
-        await sendEmail({
-          to: email,
-          ...verificationCodeEmail({ code, fullName: body.fullName }),
-        });
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.error('[register-retry] failed to send verification email:', e);
-      }
-
-      return res.status(200).json({
-        message: 'verification_required',
-        email,
-        expiresAt: expiresAt.toISOString(),
-        devCode: config.smtp.url ? undefined : code,
-      });
+      throw new HttpError(409, 'email_taken', 'An account with that email already exists. Please log in.');
     }
 
     const cleanPhone = body.phone && body.phone.trim().length > 0 ? body.phone.trim() : null;
-    const code = generateVerificationCode();
-    const codeHash = await bcrypt.hash(code, 10);
-    const expiresAt = new Date(Date.now() + parseInt(config.verification.codeTtl, 10) * 3600 * 1000);
-
     const passwordHash = await hashPassword(body.password);
     const user = await prisma.user.create({
       data: {
@@ -173,29 +131,20 @@ router.post('/register', async (req, res, next) => {
         role: 'customer',
         fullName: body.fullName.trim(),
         phone: cleanPhone,
-        emailVerified: false,
-        emailVerificationHash: codeHash,
-        emailVerificationExpiry: expiresAt,
+        emailVerified: true,
+        emailVerificationHash: null,
+        emailVerificationExpiry: null,
         menuShareToken: generateMenuShareToken(),
       },
     });
 
-    // Send OTP email
-    try {
-      await sendEmail({
-        to: email,
-        ...verificationCodeEmail({ code, fullName: body.fullName }),
-      });
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error('[register] failed to send verification email:', e);
-    }
+    const accessToken = signAccessToken(user);
+    const refreshToken = await issueRefreshToken(user.id);
 
     return res.status(201).json({
-      message: 'verification_required',
-      email,
-      expiresAt: expiresAt.toISOString(),
-      devCode: config.smtp.url ? undefined : code,
+      user: publicUser(user),
+      accessToken,
+      refreshToken,
     });
   } catch (err) {
     return next(err);

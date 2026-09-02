@@ -91,16 +91,22 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _setStatus(AuthStatus.loading);
     try {
-      await api.register(
+      final res = await api.register(
         email: email,
         password: password,
         fullName: fullName,
         phone: phone,
       );
-      _pendingVerificationEmail = email;
+      await storage.saveTokens(
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      );
+      _user = res.user;
+      _pendingVerificationEmail = null;
       _errorMessage = null;
-      _setStatus(AuthStatus.awaitingVerification);
+      _setStatus(AuthStatus.authenticated);
     } on ApiFailure catch (err) {
+      _user = null;
       _errorMessage = err.message;
       _setStatus(AuthStatus.unauthenticated);
       rethrow;
@@ -109,6 +115,7 @@ class AuthProvider extends ChangeNotifier {
       // otherwise the signup button spins forever. ApiClient already
       // normalises network failures to ApiFailure, so this only fires on
       // truly unexpected problems.
+      _user = null;
       _errorMessage = 'Something went wrong while creating your account. '
           'Please try again.';
       _setStatus(AuthStatus.unauthenticated);

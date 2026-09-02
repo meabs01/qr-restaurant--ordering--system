@@ -31,8 +31,8 @@ class AuthApi {
     );
   }
 
-  /// Customer signup. Two-step: caller hits `register`, then `verifyEmail`.
-  Future<({DateTime expiresAt, String? devCode})> register({
+  /// Customer signup. Directly registers and returns the authenticated user and session tokens.
+  Future<({AppUser user, String accessToken, String refreshToken})> register({
     required String email,
     required String password,
     required String fullName,
@@ -45,8 +45,9 @@ class AuthApi {
       if (phone != null && phone.isNotEmpty) 'phone': phone,
     });
     return (
-      expiresAt: DateTime.parse(res['expiresAt'] as String),
-      devCode: res['devCode'] as String?,
+      user: AppUser.fromJson(Map<String, dynamic>.from(res['user'])),
+      accessToken: res['accessToken'] as String,
+      refreshToken: res['refreshToken'] as String,
     );
   }
 
